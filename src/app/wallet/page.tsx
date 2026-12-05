@@ -13,7 +13,7 @@ import {
   Ticket,
   ArrowRight,
   Clock,
-  Disc,
+  Tag,
 } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'
@@ -123,10 +123,10 @@ export default async function BuyerWalletPage() {
               </div>
             </div>
 
-            <Link href="/techspin">
+            <Link href="/deals">
               <Button className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl h-10 px-4 gap-1.5 cursor-pointer">
-                <Disc className="w-4 h-4" />
-                <span>Daily Rewards</span>
+                <Tag className="w-4 h-4" />
+                <span>Deals &amp; Offers</span>
               </Button>
             </Link>
           </div>
@@ -191,7 +191,7 @@ export default async function BuyerWalletPage() {
 
             {vouchers.length === 0 ? (
               <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">
-                No vouchers yet. Spin the Daily Rewards wheel to earn checkout discounts or free Abuja delivery.
+                No vouchers yet. Browse Deals &amp; Offers for seller promo codes you can apply at checkout.
               </p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

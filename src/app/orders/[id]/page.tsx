@@ -112,10 +112,91 @@ export default async function OrderDetailsPage({
     redirect('/orders')
   }
 
+  // Hydrate full item list:
+  // 1. Check audit manifest by order ID or payment_reference
+  // 2. Fetch referenced product IDs OR bounded catalog candidates if legacy multi-item order (total > primary price)
+  let resolvedAuditItems: Array<Record<string, unknown>> | undefined = Array.isArray(
+    checkoutAudit?.metadata?.items
+  )
+    ? checkoutAudit.metadata.items
+    : undefined
+
+  if (!resolvedAuditItems && order.payment_reference) {
+    const { data: refAudit } = await adminDb
+      .from('audit_events')
+      .select('metadata')
+      .eq('target_id', order.payment_reference)
+      .eq('action', 'order_checkout_completed')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+
+    if (Array.isArray(refAudit?.metadata?.items)) {
+      resolvedAuditItems = refAudit.metadata.items
+    }
+  }
+
+  const orderGrossVal = Number(order.total_amount || order.amount || 0)
+  const primaryProdPrice = Number(order.product?.price || 0)
+  let catalogProductsForOrder: Array<Record<string, unknown>> = []
+
+  if (resolvedAuditItems && resolvedAuditItems.length > 0) {
+    const itemIds = Array.from(
+      new Set(
+        resolvedAuditItems
+          .map((i) => String(i.id || '').trim())
+          .filter(Boolean)
+      )
+    )
+    if (itemIds.length > 0) {
+      const { data: itemProds } = await adminDb
+        .from('products')
+        .select(
+          'id, title, price, condition, brand, model, category, images, specs, seller_id, profiles!products_seller_id_fkey(id, business_name, full_name, district, tech_trust_status)'
+        )
+        .in('id', itemIds)
+      catalogProductsForOrder = (itemProds || []) as Array<Record<string, unknown>>
+    }
+  } else if (orderGrossVal > primaryProdPrice && primaryProdPrice > 0) {
+    const { data: candidateProds } = await adminDb
+      .from('products')
+      .select(
+        'id, title, price, condition, brand, model, category, images, specs, seller_id, profiles!products_seller_id_fkey(id, business_name, full_name, district, tech_trust_status)'
+      )
+      .order('created_at', { ascending: false })
+      .limit(250)
+    catalogProductsForOrder = (candidateProds || []) as Array<Record<string, unknown>>
+  }
+
+  // Also fetch sibling orders from the same multi-seller Paystack checkout (if any)
+  let siblingOrders: Array<{
+    id: string
+    order_number?: string | null
+    total_amount?: number | null
+    product?: { title?: string | null } | null
+  }> = []
+
+  if (order.payment_reference) {
+    const { data: siblings } = await adminDb
+      .from('orders')
+      .select('id, order_number, total_amount, product:products(title)')
+      .eq('payment_reference', order.payment_reference)
+      .eq('buyer_id', order.buyer_id)
+      .neq('id', order.id)
+      .limit(10)
+
+    siblingOrders = (siblings || []).map((s) => ({
+      id: s.id,
+      order_number: s.order_number,
+      total_amount: s.total_amount,
+      product: Array.isArray(s.product) ? s.product[0] : s.product,
+    }))
+  }
+
   const purchasedItems = resolveOrderItemsForOrder({
     order,
-    auditItems: checkoutAudit?.metadata?.items,
-    allCatalogProducts: [],
+    auditItems: resolvedAuditItems,
+    allCatalogProducts: catalogProductsForOrder,
   })
 
   const isCancelled = order.order_status === 'cancelled'
@@ -272,6 +353,34 @@ export default async function OrderDetailsPage({
             </span>
           </div>
         </div>
+
+        {/* Linked sibling orders from the same multi-seller checkout */}
+        {siblingOrders.length > 0 && (
+          <div className="bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 rounded-2xl p-4 space-y-2.5">
+            <p className="text-xs font-bold text-blue-900 dark:text-blue-200">
+              Other items from this checkout (fulfilled by separate sellers):
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {siblingOrders.map((sib) => (
+                <Link
+                  key={sib.id}
+                  href={`/orders/${sib.id}`}
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 text-xs font-bold text-slate-800 dark:text-slate-100 hover:border-blue-500 transition-colors"
+                >
+                  <span className="font-mono text-blue-600 dark:text-blue-400">
+                    {sib.order_number || sib.id.slice(0, 8)}
+                  </span>
+                  <span className="truncate max-w-[180px]">
+                    {sib.product?.title || 'Hardware Order'}
+                  </span>
+                  <span className="text-slate-400">
+                    ₦{Number(sib.total_amount || 0).toLocaleString()}
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* 2. Order Delivery Progress */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs space-y-6">

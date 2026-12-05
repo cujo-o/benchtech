@@ -26,7 +26,6 @@ import {
   FileSpreadsheet,
   Radar,
   ScrollText,
-  Disc,
   Settings,
   MessageSquarePlus,
   Headphones,
@@ -190,11 +189,6 @@ export function AdminSidebar({ counts }: AdminSidebarProps) {
           label: 'Pro Subscriptions',
           href: '/admin/techpass',
           icon: Crown,
-        },
-        {
-          label: 'TechSpin Rewards',
-          href: '/admin/techspin',
-          icon: Disc,
         },
         {
           label: 'Platform Settings',

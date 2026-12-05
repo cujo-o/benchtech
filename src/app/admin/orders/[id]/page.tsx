@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { getAdminDb } from '@/lib/supabase/admin'
+import { resolveOrderItemsForOrder } from '@/lib/orders/resolveOrderItems'
 import {
   adminVerifyOrderDelivery,
   adminReleaseOrderPayout,
@@ -114,6 +115,26 @@ export default async function AdminOrderEvidenceChainPage({
   const partnerEarningPaid = partnerEarningEv?.result === 'paid'
   const grossAmount = Number(order.total_amount || order.amount || 0)
 
+  const checkoutEv = events.find((e) => e.action === 'order_checkout_completed')
+  const auditItems = Array.isArray(checkoutEv?.metadata?.items)
+    ? checkoutEv.metadata.items
+    : undefined
+  const primaryPrice = Number(order.product?.price || 0)
+  let catalogProducts: Array<Record<string, unknown>> = []
+  if ((auditItems && auditItems.length > 0) || (grossAmount > primaryPrice && primaryPrice > 0)) {
+    const { data: candidateProds } = await adminDb
+      .from('products')
+      .select('id, title, price, condition, brand, model, category, images, specs, seller_id')
+      .order('created_at', { ascending: false })
+      .limit(250)
+    catalogProducts = (candidateProds || []) as Array<Record<string, unknown>>
+  }
+  const purchasedItems = resolveOrderItemsForOrder({
+    order,
+    auditItems,
+    allCatalogProducts: catalogProducts,
+  })
+
   return (
     <div className="space-y-6">
       {/* Top Bar */}
@@ -183,9 +204,22 @@ export default async function AdminOrderEvidenceChainPage({
           <p className="font-black text-sm text-slate-900 dark:text-white">
             {order.seller?.business_name || order.seller?.full_name || 'Seller'}
           </p>
-          <p className="text-slate-700 dark:text-slate-300 font-semibold">
-            {order.product?.title || 'Hardware Order'}
-          </p>
+          <div className="space-y-1">
+            {purchasedItems.length > 0 ? (
+              purchasedItems.map((item, idx) => (
+                <p
+                  key={`${item.id}-${idx}`}
+                  className="text-slate-700 dark:text-slate-300 font-semibold"
+                >
+                  {item.title} ×{item.quantity} (₦{Number(item.price || 0).toLocaleString()})
+                </p>
+              ))
+            ) : (
+              <p className="text-slate-700 dark:text-slate-300 font-semibold">
+                {order.product?.title || 'Hardware Order'}
+              </p>
+            )}
+          </div>
           <p className="text-slate-500">
             Pickup: {deliveryRow?.pickup_address || order.seller?.street_address || order.seller?.district || 'Abuja'}
           </p>

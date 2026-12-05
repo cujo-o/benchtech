@@ -78,7 +78,7 @@ export function CheckoutClient({
   )
   const [buyerNotes, setBuyerNotes] = useState('')
 
-  // Promo code state (supports TechSpin reward vouchers & Seller Promo Codes)
+  // Promo code state (supports Seller Promo Codes and active vouchers)
   const [promoInput, setPromoInput] = useState('')
   const [promoLoading, setPromoLoading] = useState(false)
   const [promoError, setPromoError] = useState<string | null>(null)

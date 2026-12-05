@@ -1,6 +1,8 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { getAdminDb } from '@/lib/supabase/admin'
+import { resolveOrderItemsForOrder } from '@/lib/orders/resolveOrderItems'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { EarlyPayoutModal } from '@/app/seller/payouts/EarlyPayoutModal'
@@ -20,20 +22,6 @@ export const dynamic = 'force-dynamic'
 
 export const metadata = {
   title: 'Merchant Orders & Fulfillment | BenchTech Seller',
-}
-
-function resolveFirstImage(images: any): string | null {
-  if (!images) return null
-  if (Array.isArray(images)) return images[0] || null
-  if (typeof images === 'string') {
-    try {
-      const parsed = JSON.parse(images)
-      if (Array.isArray(parsed)) return parsed[0] || null
-    } catch {
-      return images.startsWith('http') ? images : null
-    }
-  }
-  return null
 }
 
 export default async function SellerOrdersPage({
@@ -73,8 +61,67 @@ export default async function SellerOrdersPage({
       .order('created_at', { ascending: false }),
   ])
 
-  const allOrders = paidOrders || []
+  const rawPaidOrders = paidOrders || []
   const allInquiries = inquiries || []
+
+  const adminDb = getAdminDb()
+  const orderIds = rawPaidOrders.map((o) => o.id)
+  const paymentRefs = Array.from(
+    new Set(
+      rawPaidOrders
+        .map((o) => o.payment_reference)
+        .filter((r): r is string => Boolean(r))
+    )
+  )
+  const auditItemsMap = new Map<string, Array<Record<string, unknown>>>()
+
+  if (orderIds.length > 0) {
+    const { data: checkoutAudits } = await adminDb
+      .from('audit_events')
+      .select('target_id, metadata')
+      .eq('action', 'order_checkout_completed')
+      .in('target_id', [...orderIds, ...paymentRefs])
+
+    for (const ev of checkoutAudits || []) {
+      const meta = (ev.metadata || {}) as { items?: Array<Record<string, unknown>> }
+      if (ev.target_id && Array.isArray(meta.items)) {
+        auditItemsMap.set(ev.target_id, meta.items)
+      }
+    }
+  }
+
+  const needsCatalog = rawPaidOrders.some((o) => {
+    const hasAudit =
+      auditItemsMap.has(o.id) ||
+      (o.payment_reference ? auditItemsMap.has(o.payment_reference) : false)
+    const gross = Number(o.total_amount || o.amount || 0)
+    const primaryPrice = Number(o.product?.price || 0)
+    return hasAudit || (gross > primaryPrice && primaryPrice > 0)
+  })
+
+  let catalogProducts: Array<Record<string, unknown>> = []
+  if (needsCatalog) {
+    const { data: sellerProds } = await adminDb
+      .from('products')
+      .select('id, title, price, condition, brand, model, category, images, specs, seller_id')
+      .order('created_at', { ascending: false })
+      .limit(250)
+    catalogProducts = (sellerProds || []) as Array<Record<string, unknown>>
+  }
+
+  const allOrders = rawPaidOrders.map((order) => {
+    const auditItems =
+      auditItemsMap.get(order.id) ||
+      (order.payment_reference ? auditItemsMap.get(order.payment_reference) : undefined)
+    return {
+      ...order,
+      resolvedItems: resolveOrderItemsForOrder({
+        order,
+        auditItems,
+        allCatalogProducts: catalogProducts,
+      }),
+    }
+  })
 
   const pendingDispatchCount = allOrders.filter(
     (o) =>
@@ -259,7 +306,26 @@ export default async function SellerOrdersPage({
         <div className="space-y-4">
           {filteredOrders.length > 0 ? (
             filteredOrders.map((order) => {
-              const firstImg = resolveFirstImage(order.product?.images)
+              const items: Array<{
+                id: string
+                title: string
+                price: number
+                quantity: number
+                condition: string
+                image: string | null
+              }> =
+                order.resolvedItems && order.resolvedItems.length > 0
+                  ? order.resolvedItems
+                  : [
+                      {
+                        id: order.product_id || 'item',
+                        title: order.product?.title || 'Device',
+                        price: Number(order.product?.price || 0),
+                        quantity: 1,
+                        condition: order.product?.condition || 'used',
+                        image: null,
+                      },
+                    ]
               const isDelivered =
                 order.delivery_status === 'verified' || order.order_status === 'delivered'
               const isDispatched =
@@ -327,28 +393,37 @@ export default async function SellerOrdersPage({
 
                   {/* Device and Buyer Details */}
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-                    <div className="md:col-span-5 flex items-center gap-3.5 min-w-0">
-                      <div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden flex items-center justify-center shrink-0">
-                        {firstImg ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={firstImg}
-                            alt={order.product?.title || 'Gadget'}
-                            className="w-full h-full object-contain p-1"
-                          />
-                        ) : (
-                          <Package className="w-6 h-6 text-slate-400" />
-                        )}
-                      </div>
+                    <div className="md:col-span-5 space-y-2.5 min-w-0">
+                      {items.map((item, idx) => (
+                        <div key={`${order.id}-${item.id}-${idx}`} className="flex items-center gap-3 min-w-0">
+                          <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden flex items-center justify-center shrink-0">
+                            {item.image ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={item.image}
+                                alt={item.title}
+                                className="w-full h-full object-contain p-1"
+                              />
+                            ) : (
+                              <Package className="w-5 h-5 text-slate-400" />
+                            )}
+                          </div>
 
-                      <div className="min-w-0 space-y-0.5">
-                        <h3 className="font-bold text-xs sm:text-sm truncate">
-                          {order.product?.title || 'Device'}
-                        </h3>
-                        <p className="text-[11px] text-slate-400">
-                          {order.product?.condition?.replace('_', ' ') || 'Used'} • {order.delivery_method || 'Delivery'}
+                          <div className="min-w-0 space-y-0.5">
+                            <h3 className="font-bold text-xs sm:text-sm truncate">
+                              {item.title}
+                            </h3>
+                            <p className="text-[11px] text-slate-400">
+                              Qty {item.quantity} • ₦{Number(item.price || 0).toLocaleString()} • {String(item.condition || 'used').replace(/_/g, ' ')}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                      {items.length > 1 && (
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                          {items.length} products in this order • {order.delivery_method || 'Delivery'}
                         </p>
-                      </div>
+                      )}
                     </div>
 
                     <div className="md:col-span-4 space-y-1 text-xs text-slate-500 dark:text-slate-400 border-t md:border-t-0 md:border-l border-slate-100 dark:border-slate-800 md:pl-4">

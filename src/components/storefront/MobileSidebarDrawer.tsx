@@ -18,7 +18,6 @@ import {
   Layers,
   Scale,
   SlidersHorizontal,
-  Disc,
   User,
   HelpCircle,
   ChevronDown,
@@ -349,19 +348,6 @@ export function MobileSidebarDrawer({ profile }: { profile: any }) {
                 </div>
               )}
             </div>
-
-            <Link
-              href="/techspin"
-              onClick={() => setIsOpen(false)}
-              className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold transition ${
-                isActive('/techspin')
-                  ? 'bg-blue-600 text-white'
-                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
-              }`}
-            >
-              <Disc className="w-4 h-4 text-slate-500 shrink-0" />
-              <span>Daily Rewards</span>
-            </Link>
           </div>
 
           {/* 2. ACCOUNT SECTION */}

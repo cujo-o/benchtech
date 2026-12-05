@@ -18,7 +18,6 @@ const PROTECTED_BUYER_PREFIXES = [
   '/price-alerts',
   '/recently-viewed',
   '/assistant',
-  '/techspin',
   '/subscription',
   '/referrals',
   '/requests',

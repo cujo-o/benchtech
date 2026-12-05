@@ -13,7 +13,6 @@ import {
   Compass,
   Scale,
   Wrench,
-  Disc,
   User,
   Package,
   Bookmark,
@@ -256,15 +255,6 @@ export function BuyerSidebar() {
               </Link>
             </>
           )}
-
-          <Link
-            href="/techspin"
-            title={isCollapsed ? 'Daily Rewards' : undefined}
-            className={linkClass(isActive('/techspin'))}
-          >
-            <Disc className="w-4 h-4 shrink-0" />
-            {!isCollapsed && <span>Daily Rewards</span>}
-          </Link>
         </div>
 
         {/* ACCOUNT */}

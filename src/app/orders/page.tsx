@@ -57,6 +57,13 @@ export default async function BuyerOrdersPage({
     .limit(100)
 
   const orderIds = (rawOrders || []).map((o) => o.id)
+  const paymentRefs = Array.from(
+    new Set(
+      (rawOrders || [])
+        .map((o) => o.payment_reference)
+        .filter((r): r is string => Boolean(r))
+    )
+  )
   const auditItemsMap = new Map<string, Array<Record<string, unknown>>>()
 
   if (orderIds.length > 0) {
@@ -64,7 +71,7 @@ export default async function BuyerOrdersPage({
       .from('audit_events')
       .select('target_id, metadata')
       .eq('action', 'order_checkout_completed')
-      .in('target_id', orderIds)
+      .in('target_id', [...orderIds, ...paymentRefs])
 
     for (const ev of checkoutAudits || []) {
       const meta = (ev.metadata || {}) as { items?: Array<Record<string, unknown>> }
@@ -74,11 +81,35 @@ export default async function BuyerOrdersPage({
     }
   }
 
+  const needsCatalogHydration = (rawOrders || []).some((o) => {
+    const hasAudit =
+      auditItemsMap.has(o.id) ||
+      (o.payment_reference ? auditItemsMap.has(o.payment_reference) : false)
+    const gross = Number(o.total_amount || o.amount || 0)
+    const primaryPrice = Number(o.product?.price || 0)
+    return hasAudit || (gross > primaryPrice && primaryPrice > 0)
+  })
+
+  let catalogProducts: Array<Record<string, unknown>> = []
+  if (needsCatalogHydration) {
+    const { data: prods } = await adminDb
+      .from('products')
+      .select(
+        'id, title, price, condition, brand, model, category, images, specs, seller_id, profiles!products_seller_id_fkey(id, business_name, full_name, district, tech_trust_status)'
+      )
+      .order('created_at', { ascending: false })
+      .limit(250)
+    catalogProducts = (prods || []) as Array<Record<string, unknown>>
+  }
+
   const allOrders = (rawOrders || []).map((order) => {
+    const auditItems =
+      auditItemsMap.get(order.id) ||
+      (order.payment_reference ? auditItemsMap.get(order.payment_reference) : undefined)
     const items = resolveOrderItemsForOrder({
       order,
-      auditItems: auditItemsMap.get(order.id),
-      allCatalogProducts: [],
+      auditItems,
+      allCatalogProducts: catalogProducts,
     })
     return {
       ...order,
