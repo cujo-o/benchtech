@@ -419,14 +419,14 @@ export function ProductsCatalogClient({
           </button>
 
           {/* Sort Select */}
-          <div className="flex items-center gap-1.5 text-xs">
+          <div className="flex items-center gap-1.5 text-xs shrink-0">
             <span className="text-slate-400 font-semibold hidden md:inline">
               Sort:
             </span>
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as any)}
-              className="h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white focus:outline-none"
+              className="h-9 py-0 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white leading-tight focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               <option value="featured">Featured First</option>
               <option value="newest">Newest Arrivals</option>

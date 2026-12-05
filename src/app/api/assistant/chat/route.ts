@@ -1,53 +1,60 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { stripSensitiveSpecs } from '@/lib/supabase/admin'
+
+interface ChatMessageInput {
+  role?: string
+  content?: string
+}
 
 export async function POST(request: Request) {
   try {
-    const { messages } = await request.json()
-    const apiKey = process.env.GEMINI_API_KEY
+    const supabase = await createClient()
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
 
-    if (!apiKey) {
+    if (!user) {
       return NextResponse.json(
-        { message: 'GEMINI_API_KEY is not configured in Vercel environment variables.' },
-        { status: 500 }
+        { message: 'Please sign in to use Tech Advisor.' },
+        { status: 401 }
       )
     }
 
-    const supabase = await createClient()
+    const body = (await request.json().catch(() => ({}))) as {
+      messages?: ChatMessageInput[]
+    }
+    const messages = Array.isArray(body.messages) ? body.messages : []
 
-    // 1. Fetch live active inventory from Abuja dealers
-    const { data: inventory } = await supabase
+    // Fetch live active inventory with safe public specs only (never serials/ownership docs)
+    const { data: rawInventory } = await supabase
       .from('products')
-      .select('id, title, brand, price, condition, specs, images, location')
+      .select('id, title, brand, category, price, condition, specs, images, location')
       .eq('status', 'published')
+      .order('created_at', { ascending: false })
       .limit(30)
 
-    const systemPrompt = `
-You are BenchTech AI, an expert gadget consultant based in Abuja, Nigeria.
-You help buyers find the perfect laptop, phone, gaming console, or tech hardware for their specific budget and workflow.
+    const inventory = (rawInventory || []).map((p) => ({
+      id: p.id,
+      title: p.title,
+      brand: p.brand,
+      category: p.category,
+      price: Number(p.price || 0),
+      condition: p.condition,
+      location: p.location,
+      images: p.images,
+      specs: stripSensitiveSpecs(p.specs as Record<string, unknown> | null),
+    }))
 
-Current Store Inventory (Live listings in Abuja):
-${JSON.stringify(inventory || [])}
-
-Rules:
-1. Speak in a helpful, conversational, grounded tone (referencing Abuja locations like Banex Plaza, Emab, Wuse 2, Maitama, Gwarinpa, battery health for Nigerian power situations, value for money in Naira ₦).
-2. Recommend 1 to 3 items from the inventory ONLY when they match the user's needs.
-3. If an item matches, cite why its specs (RAM, CPU, GPU, Storage, Battery) match what the user is asking.
-4. If no inventory item matches closely, give honest market advice for Abuja tech hubs and suggest realistic alternatives or what specs they should look out for.
-5. You MUST return your response as a JSON object with this exact structure:
-{
-  "message": "Your conversational answer in markdown format",
-  "recommendedProductIds": ["id1", "id2"]
-}
-If no inventory items match, return "recommendedProductIds": [].
-`
-
-    // 2. Clean and sanitize conversation history
-    const filteredMessages = (messages || []).filter((m: any) => {
-      if (!m.content || typeof m.content !== 'string') return false
-      if (m.content.startsWith('⚠️')) return false
-      return true
-    })
+    // Sanitize conversation history
+    const filteredMessages = messages
+      .filter(
+        (m): m is { role: string; content: string } =>
+          typeof m.content === 'string' &&
+          m.content.trim().length > 0 &&
+          !m.content.startsWith('⚠️')
+      )
+      .slice(-10)
 
     while (filteredMessages.length > 0 && filteredMessages[0].role !== 'user') {
       filteredMessages.shift()
@@ -55,87 +62,142 @@ If no inventory items match, return "recommendedProductIds": [].
 
     if (filteredMessages.length === 0) {
       return NextResponse.json({
-        reply: "Hello! What kind of gadget are you looking for today? Tell me your budget or preferred specs!",
+        reply:
+          'Tell me what device you need, your workflow, and your budget in Naira, and I will match live Abuja listings.',
         products: [],
       })
     }
 
-    // Ensure turns strictly alternate (user -> model -> user -> model)
-    const contents: any[] = []
-    for (const msg of filteredMessages) {
-      const role = msg.role === 'user' ? 'user' : 'model'
-      const lastItem = contents[contents.length - 1]
+    const latestPrompt = filteredMessages[filteredMessages.length - 1].content
+    const apiKey = process.env.GEMINI_API_KEY
 
-      if (lastItem && lastItem.role === role) {
-        lastItem.parts[0].text += `\n${msg.content}`
-      } else {
-        contents.push({
-          role,
-          parts: [{ text: msg.content }],
-        })
+    if (apiKey) {
+      const systemPrompt = `You are BenchTech Tech Advisor in Abuja, Nigeria.
+Help buyers compare real gadgets, explain specifications in plain English, and match live Abuja listings to their budget.
+
+Live Abuja Inventory:
+${JSON.stringify(
+  inventory.map((i) => ({
+    id: i.id,
+    title: i.title,
+    brand: i.brand,
+    category: i.category,
+    price: i.price,
+    condition: i.condition,
+    location: i.location,
+    specs: i.specs,
+  }))
+)}
+
+Rules:
+1. Only recommend products from the Live Abuja Inventory above. Never invent listings, prices, stock, warranty, or specifications.
+2. Be direct, practical, and honest about trade-offs (RAM, storage, battery health, local Abuja inspection at Banex/Wuse 2).
+3. Do not use hype, filler, or emojis.
+4. Return a valid JSON object:
+{
+  "message": "Clear answer in concise plain text or bullet points",
+  "recommendedProductIds": ["id1"]
+}`
+
+      const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = []
+      for (const msg of filteredMessages) {
+        const role: 'user' | 'model' = msg.role === 'user' ? 'user' : 'model'
+        const last = contents[contents.length - 1]
+        if (last && last.role === role) {
+          last.parts[0].text += `\n${msg.content}`
+        } else {
+          contents.push({ role, parts: [{ text: msg.content }] })
+        }
+      }
+
+      try {
+        const response = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              system_instruction: { parts: [{ text: systemPrompt }] },
+              contents,
+              generationConfig: {
+                temperature: 0.4,
+                responseMimeType: 'application/json',
+              },
+            }),
+          }
+        )
+
+        if (response.ok) {
+          const geminiData = await response.json()
+          const rawText: string | undefined =
+            geminiData.candidates?.[0]?.content?.parts?.[0]?.text
+
+          if (rawText) {
+            let parsed: { message?: string; recommendedProductIds?: string[] } = {
+              message: rawText,
+              recommendedProductIds: [],
+            }
+            try {
+              const cleanJson = rawText
+                .replace(/```json/gi, '')
+                .replace(/```/g, '')
+                .trim()
+              parsed = JSON.parse(cleanJson)
+            } catch {}
+
+            const recIds = Array.isArray(parsed.recommendedProductIds)
+              ? parsed.recommendedProductIds
+              : []
+            const recommendedProducts = inventory.filter((p) =>
+              recIds.includes(p.id)
+            )
+
+            return NextResponse.json({
+              reply: parsed.message || rawText,
+              products: recommendedProducts,
+            })
+          }
+        }
+      } catch {
+        // Fall through to deterministic catalog matcher
       }
     }
 
-    const payload = {
-      system_instruction: {
-        parts: [{ text: systemPrompt }],
-      },
-      contents,
-      generationConfig: {
-        temperature: 0.7,
-        responseMimeType: 'application/json',
-      },
-    }
+    // Deterministic fallback matcher (ensures advisor remains useful even during LLM outage)
+    const lower = latestPrompt.toLowerCase()
+    const budgetMatch = lower.replace(/,/g, '').match(/(\d{5,8})/)
+    const parsedBudget = budgetMatch ? Number(budgetMatch[1]) : null
+    const tokens = lower
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((t) => t.length >= 3)
 
-    // 3. Call Gemini 3.6 Flash
-    const modelName = 'gemini-3.6-flash'
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      }
-    )
+    const matched = inventory
+      .map((item) => {
+        const hay = `${item.title} ${item.brand || ''} ${item.category || ''} ${JSON.stringify(item.specs)}`.toLowerCase()
+        let score = tokens.reduce((acc, t) => (hay.includes(t) ? acc + 10 : acc), 0)
+        if (parsedBudget && item.price <= parsedBudget) score += 15
+        return { item, score }
+      })
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3)
+      .map((x) => x.item)
 
-    if (!response.ok) {
-      const errJson = await response.json().catch(() => null)
-      const errorMsg =
-        errJson?.error?.message ||
-        `Gemini API returned status ${response.status} (${response.statusText})`
-      return NextResponse.json({ message: errorMsg }, { status: response.status })
-    }
-
-    const geminiData = await response.json()
-    const rawText = geminiData.candidates?.[0]?.content?.parts?.[0]?.text
-
-    if (!rawText) {
-      return NextResponse.json(
-        { message: 'AI returned an empty response. Please try again.' },
-        { status: 502 }
-      )
-    }
-
-    // 4. Parse response JSON
-    let parsed: any = { message: rawText, recommendedProductIds: [] }
-    try {
-      const cleanJson = rawText.replace(/```json/gi, '').replace(/```/g, '').trim()
-      parsed = JSON.parse(cleanJson)
-    } catch {
-      parsed = { message: rawText, recommendedProductIds: [] }
-    }
-
-    const recommendedProducts = (inventory || []).filter((p) =>
-      parsed.recommendedProductIds?.includes(p.id)
-    )
+    const fallbackReply =
+      matched.length > 0
+        ? `Here are ${matched.length} live Abuja listings matching your request${
+            parsedBudget ? ` within ₦${parsedBudget.toLocaleString()}` : ''
+          }. Review the verified specs below or open Build My Setup for a guided side-by-side comparison.`
+        : 'I could not find an exact live inventory match for those terms right now. Try adjusting your budget or use Build My Setup to filter live Abuja listings step by step.'
 
     return NextResponse.json({
-      reply: parsed.message || rawText,
-      products: recommendedProducts,
+      reply: fallbackReply,
+      products: matched,
     })
-  } catch (error: any) {
+  } catch {
     return NextResponse.json(
-      { message: error.message || 'An unexpected server error occurred.' },
+      { message: 'Tech Advisor is temporarily unavailable. Please try again.' },
       { status: 500 }
     )
   }

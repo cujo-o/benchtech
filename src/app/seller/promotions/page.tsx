@@ -7,9 +7,9 @@ import { HelpTooltip, HowItWorksCorner } from '@/components/ui/HelpTooltip'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
-  Sparkles,
+  Megaphone,
   Search,
-  Layers,
+  CalendarClock,
   Wallet,
   ArrowRight,
 } from 'lucide-react'
@@ -124,7 +124,7 @@ export default async function SellerPromotionsPage() {
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <div className="w-10 h-10 rounded-2xl bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-                <Sparkles className="w-5 h-5" />
+                <Megaphone className="w-5 h-5" />
               </div>
               <Badge className="bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-bold">
                 Performance Based
@@ -206,34 +206,48 @@ export default async function SellerPromotionsPage() {
           </Link>
         </div>
 
-        {/* Card 3: Homepage Spotlight */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs flex flex-col justify-between space-y-5 opacity-80">
+        {/* Card 3: Advanced Promotion Scheduler */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs flex flex-col justify-between space-y-5">
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <div className="w-10 h-10 rounded-2xl bg-purple-50 dark:bg-purple-950 text-purple-600 dark:text-purple-400 flex items-center justify-center">
-                <Layers className="w-5 h-5" />
+                <CalendarClock className="w-5 h-5" />
               </div>
-              <Badge variant="outline" className="text-[10px] font-bold">
-                Fixed Placement
+              <Badge className="bg-purple-50 text-purple-700 dark:bg-purple-950 dark:text-purple-300 border border-purple-200 dark:border-purple-800 text-[10px] font-bold">
+                Pro Business Suite
               </Badge>
             </div>
 
             <div>
               <h2 className="text-base font-black text-slate-900 dark:text-white">
-                Homepage Spotlight
+                Promotion Scheduler
               </h2>
               <span className="text-[11px] font-bold text-purple-600 dark:text-purple-400">
-                Storefront Carousel
+                Promo Codes, Bundles &amp; Timed Offers
               </span>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mt-2">
-                Direct display on the main marketplace banner. Placement reservations for 7 to 30 days.
+                Schedule limited-time discounts, hardware bundles, and checkout-redeemable promo codes with automatic start/expiry.
               </p>
             </div>
+
+            <ul className="space-y-1.5 text-[11px] text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800 pt-3">
+              <li>• Live promo code validation at checkout</li>
+              <li>• Automatic rule conflict detection</li>
+              <li className="font-bold text-slate-900 dark:text-white">
+                • Featured automatically on Deals page
+              </li>
+            </ul>
           </div>
 
-          <div className="text-center py-2.5 text-xs font-bold text-slate-400">
-            Available Soon
-          </div>
+          <Link href="/seller/promotions/scheduler" className="block">
+            <Button
+              variant="outline"
+              className="w-full h-10 border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300 font-bold text-xs rounded-xl gap-1.5 cursor-pointer"
+            >
+              <span>Open Scheduler</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Button>
+          </Link>
         </div>
       </div>
 

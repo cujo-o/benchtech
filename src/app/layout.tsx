@@ -1,9 +1,21 @@
-import type { Metadata } from 'next'
+import type { Metadata, Viewport } from 'next'
 import { Inter } from 'next/font/google'
 import './globals.css'
 import { ThemeProvider } from '@/components/theme-provider'
+import { MobileBottomNav } from '@/components/storefront/MobileBottomNav'
 
-const inter = Inter({ subsets: ['latin'] })
+const inter = Inter({ subsets: ['latin'], display: 'swap' })
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 5,
+  viewportFit: 'cover',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
+    { media: '(prefers-color-scheme: dark)', color: '#020617' },
+  ],
+}
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://shopbenchtech.com'),
@@ -26,6 +38,11 @@ export const metadata: Metadata = {
   authors: [{ name: 'BenchTech Technologies' }],
   creator: 'BenchTech',
   publisher: 'BenchTech',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'default',
+    title: 'BenchTech',
+  },
   formatDetection: {
     email: false,
     address: true,
@@ -65,7 +82,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body
-        className={`${inter.className} bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased transition-colors duration-200`}
+        className={`${inter.className} bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased transition-colors duration-200 overflow-x-hidden`}
       >
         <ThemeProvider
           attribute="class"
@@ -74,6 +91,7 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           {children}
+          <MobileBottomNav />
         </ThemeProvider>
       </body>
     </html>

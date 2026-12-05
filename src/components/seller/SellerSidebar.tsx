@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation'
 import { BenchTechLogo } from '@/components/BenchTechLogo'
 import { signOut } from '@/app/(auth)/actions'
 import { Button } from '@/components/ui/button'
-import { createBrowserClient } from '@supabase/ssr'
+import { createClient } from '@/lib/supabase/client'
 import { playNotificationTone } from '@/lib/notificationSound'
 import {
   LayoutDashboard,
@@ -27,7 +27,6 @@ import {
   ShieldAlert,
   ShieldCheck,
   ArrowRight,
-  ArrowLeft,
   Menu,
   Wallet,
   X,
@@ -38,10 +37,17 @@ import {
   ChevronDown,
   ChevronUp,
   CalendarClock,
+  Compass,
+  DollarSign,
+  Radar,
+  CheckSquare,
+  Building2,
+  UserCog,
+  Star,
 } from 'lucide-react'
 
 interface SellerSidebarProps {
-  profile: any
+  profile: Record<string, unknown> | null
 }
 
 export function SellerSidebar({ profile }: SellerSidebarProps) {
@@ -55,17 +61,26 @@ export function SellerSidebar({ profile }: SellerSidebarProps) {
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     catalog: true,
     finance: true,
+    intelligence: true,
     pro: true,
     account: true,
   })
 
   const isPro =
     profile?.seller_plan === 'pro' ||
+    profile?.seller_plan === 'pro_max' ||
     profile?.subscription_tier === 'pro' ||
+    profile?.subscription_tier === 'pro_max' ||
     profile?.subscription_plan === 'professional'
 
-  const userRoles: string[] =
-    profile?.roles || (profile?.role ? [profile.role] : [])
+  const isProMax =
+    profile?.seller_plan === 'pro_max' || profile?.subscription_tier === 'pro_max'
+
+  const userRoles: string[] = Array.isArray(profile?.roles)
+    ? profile.roles.map(String)
+    : profile?.role
+    ? [String(profile.role)]
+    : []
   const isAdmin =
     profile?.is_admin === true ||
     profile?.role === 'admin' ||
@@ -81,10 +96,8 @@ export function SellerSidebar({ profile }: SellerSidebarProps) {
 
   const isOnboardingRoute = pathname.startsWith('/seller/onboarding')
 
-  const supabase = createBrowserClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  )
+  // Singleton browser client — prevents infinite useEffect resets!
+  const supabase = createClient()
 
   useEffect(() => {
     try {
@@ -109,8 +122,10 @@ export function SellerSidebar({ profile }: SellerSidebarProps) {
     setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }))
   }
 
+  const profileId = profile?.id ? String(profile.id) : ''
+
   const checkUnread = useCallback(async () => {
-    if (!profile?.id || isOnboardingRoute || !hasCompletedOnboarding) return
+    if (!profileId || isOnboardingRoute || !hasCompletedOnboarding) return
     if (
       typeof document !== 'undefined' &&
       document.visibilityState !== 'visible'
@@ -121,7 +136,7 @@ export function SellerSidebar({ profile }: SellerSidebarProps) {
       const { count, error } = await supabase
         .from('enquiries')
         .select('*', { count: 'exact', head: true })
-        .eq('seller_id', profile.id)
+        .eq('seller_id', profileId)
         .eq('status', 'new')
 
       if (!error && count !== null) {
@@ -133,7 +148,7 @@ export function SellerSidebar({ profile }: SellerSidebarProps) {
       }
       isInitialLoad.current = false
     } catch {}
-  }, [profile?.id, supabase, isOnboardingRoute, hasCompletedOnboarding])
+  }, [profileId, supabase, isOnboardingRoute, hasCompletedOnboarding])
 
   useEffect(() => {
     checkUnread()
@@ -141,10 +156,11 @@ export function SellerSidebar({ profile }: SellerSidebarProps) {
     return () => clearInterval(interval)
   }, [checkUnread])
 
-  // PROBLEM 3 FIX: Never show the Seller Hub sidebar on /seller/onboarding or before onboarding is submitted
   if (isOnboardingRoute || !hasCompletedOnboarding) {
     return null
   }
+
+  const businessName = String(profile?.business_name || 'Seller Hub')
 
   const NAV_GROUPS = [
     {
@@ -165,6 +181,12 @@ export function SellerSidebar({ profile }: SellerSidebarProps) {
           badge: 'Ads',
           badgeColor: 'bg-blue-600 text-white',
         },
+        {
+          label: 'Promotion Scheduler',
+          href: '/seller/promotions/scheduler',
+          icon: CalendarClock,
+          pro: true,
+        },
       ],
     },
     {
@@ -178,11 +200,43 @@ export function SellerSidebar({ profile }: SellerSidebarProps) {
           icon: MessageSquare,
           unread: unreadCount,
         },
+        { label: 'Customer Reviews', href: '/seller/reviews', icon: Star },
         { label: 'Wallet & Payouts', href: '/seller/wallet', icon: Wallet },
         {
           label: 'Payout Schedule',
           href: '/seller/payouts',
           icon: CalendarClock,
+        },
+      ],
+    },
+    {
+      key: 'intelligence',
+      label: 'Intelligence Centre',
+      isProGroup: true,
+      items: [
+        {
+          label: 'Intelligence Overview',
+          href: '/seller/intelligence',
+          icon: Compass,
+          pro: true,
+        },
+        {
+          label: 'Price Intelligence',
+          href: '/seller/intelligence/pricing',
+          icon: DollarSign,
+          pro: true,
+        },
+        {
+          label: 'Buyer Demand Radar',
+          href: '/seller/intelligence/demand',
+          icon: Radar,
+          pro: true,
+        },
+        {
+          label: 'Listing Optimiser',
+          href: '/seller/intelligence/listings',
+          icon: CheckSquare,
+          pro: true,
         },
       ],
     },
@@ -195,6 +249,18 @@ export function SellerSidebar({ profile }: SellerSidebarProps) {
           label: 'Inventory Manager',
           href: '/seller/inventory',
           icon: Boxes,
+          pro: true,
+        },
+        {
+          label: 'Multi-Branch Stores',
+          href: '/seller/branches',
+          icon: Building2,
+          pro: true,
+        },
+        {
+          label: 'Team & Permissions',
+          href: '/seller/team',
+          icon: UserCog,
           pro: true,
         },
         {
@@ -274,11 +340,11 @@ export function SellerSidebar({ profile }: SellerSidebarProps) {
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="font-black text-sm tracking-tight text-slate-900 dark:text-white truncate">
-                    {profile?.business_name || 'Seller Hub'}
+                    {businessName}
                   </span>
                   {isPro && (
-                    <span className="text-[9px] font-black uppercase px-1.5 py-0.2 rounded-md bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300 border border-purple-200 dark:border-purple-800 shrink-0">
-                      PRO
+                    <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-md bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300 border border-purple-200 dark:border-purple-800 shrink-0">
+                      {isProMax ? 'MAX' : 'PRO'}
                     </span>
                   )}
                 </div>
@@ -389,14 +455,14 @@ export function SellerSidebar({ profile }: SellerSidebarProps) {
                           'unread' in item &&
                           item.unread &&
                           item.unread > 0 ? (
-                            <span className="bg-red-600 text-white text-[9px] font-black px-1.5 py-0.2 rounded-full">
+                            <span className="bg-red-600 text-white text-[9px] font-black px-1.5 py-0.5 rounded-full">
                               {item.unread > 9 ? '9+' : item.unread}
                             </span>
                           ) : null}
 
                           {!collapsed && 'badge' in item && item.badge ? (
                             <span
-                              className={`text-[9px] font-bold px-1.5 py-0.2 rounded-md ${
+                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md ${
                                 item.badgeColor ||
                                 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300'
                               }`}
@@ -406,7 +472,7 @@ export function SellerSidebar({ profile }: SellerSidebarProps) {
                           ) : null}
 
                           {!collapsed && 'pro' in item && item.pro && !isPro ? (
-                            <span className="text-[8px] font-black uppercase px-1.5 py-0.2 rounded-md bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300">
+                            <span className="text-[8px] font-black uppercase px-1.5 py-0.5 rounded-md bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300">
                               Pro
                             </span>
                           ) : null}
@@ -475,7 +541,7 @@ export function SellerSidebar({ profile }: SellerSidebarProps) {
               size="sm"
               type="submit"
               title={collapsed ? 'Log Out' : undefined}
-              className={`w-full text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30 gap-2 h-8 rounded-xl font-bold cursor-pointer ${
+              className={`w-full text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30 gap-2 h-9 rounded-xl font-bold cursor-pointer ${
                 collapsed ? 'justify-center p-0' : 'justify-start px-3 text-xs'
               }`}
             >
@@ -490,33 +556,33 @@ export function SellerSidebar({ profile }: SellerSidebarProps) {
 
   return (
     <>
-      <div className="lg:hidden sticky top-0 z-40 px-4 h-14 flex items-center justify-between w-full border-b bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
-        <div className="flex items-center gap-2.5">
+      <div className="lg:hidden sticky top-0 z-40 px-3 sm:px-4 h-14 flex items-center justify-between w-full border-b bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setMobileOpen(true)}
-            className="p-2 -ml-1 text-slate-700 dark:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="p-2 -ml-1 text-slate-700 dark:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             aria-label="Open seller menu"
           >
             <Menu className="w-5 h-5" />
           </button>
           <BenchTechLogo className="w-7 h-7" />
-          <span className="font-black text-sm tracking-tight text-slate-900 dark:text-white truncate max-w-[160px]">
-            {profile?.business_name || 'Seller Hub'}
+          <span className="font-black text-sm tracking-tight text-slate-900 dark:text-white truncate max-w-[155px]">
+            {businessName}
           </span>
         </div>
 
         <div className="flex items-center gap-2">
           <Link
-            href="/seller/settings"
-            className="p-2 rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-            title="Store Settings & Theme"
+            href="/seller/intelligence"
+            className="p-2 rounded-xl text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40"
+            title="Seller Intelligence Centre"
           >
-            <Settings className="w-4 h-4" />
+            <Compass className="w-4 h-4" />
           </Link>
           <Link
             href="/feed"
-            className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
+            className="text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-blue-600 flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700"
           >
             <span>Storefront</span>
             <ExternalLink className="w-3 h-3" />
@@ -534,7 +600,7 @@ export function SellerSidebar({ profile }: SellerSidebarProps) {
             <button
               type="button"
               onClick={() => setMobileOpen(false)}
-              className="absolute top-3.5 right-3 p-1.5 text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-lg z-20"
+              className="absolute top-3.5 right-3 p-1.5 text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-lg z-20 cursor-pointer"
               aria-label="Close menu"
             >
               <X className="w-5 h-5" />

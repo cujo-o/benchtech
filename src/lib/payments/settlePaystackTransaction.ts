@@ -1,0 +1,609 @@
+import { revalidatePath } from 'next/cache'
+import { getAdminDb, isProSellerProfile } from '@/lib/supabase/admin'
+import { getPlatformPolicyConfig } from '@/lib/platformSettings'
+import {
+  calculateOrderSplit,
+  recordOrderPaymentCaptureLedger,
+} from '@/lib/finance/calculator'
+
+export interface PaystackTransactionData {
+  reference: string
+  status?: string
+  amount?: number // kobo
+  currency?: string
+  channel?: string
+  paid_at?: string
+  customer?: {
+    email?: string
+  }
+  metadata?: Record<string, unknown>
+}
+
+export interface SettlementResult {
+  verified: boolean
+  purpose?: string
+  alreadyProcessed?: boolean
+  creditedAmount?: number
+  orderId?: string
+  orderNumber?: string
+  orderIds?: string[]
+  message?: string
+}
+
+interface VerifiedMetadataItem {
+  id: string
+  title?: string
+  price: number
+  quantity: number
+  seller_id: string
+  image?: string | null
+  condition?: string | null
+}
+
+function generateOrderNumber(): string {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  const suffix = Math.floor(1000 + Math.random() * 9000)
+  return `SB${y}${m}${d}-${suffix}`
+}
+
+function generateHandoverOtp(): string {
+  return String(Math.floor(100000 + Math.random() * 900000))
+}
+
+/**
+ * Shared idempotent server-side settlement engine for all Paystack transactions:
+ * - ad_wallet_topup
+ * - seller_subscription (pro / pro_max)
+ * - techpass_buyer
+ * - marketplace_order (single or multi-seller split checkout)
+ */
+export async function settlePaystackTransaction(
+  tx: PaystackTransactionData,
+  actingUserId?: string
+): Promise<SettlementResult> {
+  const reference = String(tx?.reference || '').trim()
+  if (!reference) {
+    return { verified: false, message: 'Missing transaction reference.' }
+  }
+
+  if (tx.status && tx.status !== 'success') {
+    return {
+      verified: false,
+      message: `Transaction status is ${tx.status}, not success.`,
+    }
+  }
+
+  const paidAmountNaira = Math.round(Number(tx.amount || 0) / 100)
+  if (paidAmountNaira <= 0) {
+    return { verified: false, message: 'Invalid transaction amount.' }
+  }
+
+  const meta = (tx.metadata || {}) as Record<string, unknown>
+  const purpose = String(meta.purpose || 'marketplace_order')
+  const adminDb = getAdminDb()
+  const now = new Date().toISOString()
+
+  /* =========================================================================
+     1. AD WALLET TOP-UP
+     ========================================================================= */
+  if (purpose === 'ad_wallet_topup') {
+    const sellerId = String(meta.seller_id || actingUserId || '').trim()
+    if (!sellerId) {
+      return { verified: false, purpose, message: 'Missing seller_id for wallet top-up.' }
+    }
+
+    const { data: existingTx } = await adminDb
+      .from('ad_wallet_transactions')
+      .select('id, amount')
+      .eq('reference', reference)
+      .maybeSingle()
+
+    if (existingTx) {
+      return {
+        verified: true,
+        purpose,
+        alreadyProcessed: true,
+        creditedAmount: Number(existingTx.amount || paidAmountNaira),
+      }
+    }
+
+    const { data: wallet } = await adminDb
+      .from('ad_wallets')
+      .select('id, balance')
+      .eq('seller_id', sellerId)
+      .maybeSingle()
+
+    const currentBalance = Number(wallet?.balance || 0)
+    const nextBalance = currentBalance + paidAmountNaira
+
+    await adminDb.from('ad_wallets').upsert(
+      {
+        seller_id: sellerId,
+        balance: nextBalance,
+        updated_at: now,
+      },
+      { onConflict: 'seller_id' }
+    )
+
+    try {
+      await adminDb.from('ad_wallet_transactions').insert({
+        seller_id: sellerId,
+        type: 'topup',
+        amount: paidAmountNaira,
+        reference,
+        status: 'completed',
+        description: `Paystack Ad Wallet Top-Up (${reference})`,
+        created_at: now,
+      })
+    } catch {}
+
+    await adminDb.from('audit_events').insert({
+      actor_id: sellerId,
+      action: 'ad_wallet_topup_settled',
+      target_type: 'ad_wallet',
+      target_id: reference,
+      result: 'completed',
+      metadata: { seller_id: sellerId, amount: paidAmountNaira, reference },
+    })
+
+    revalidatePath('/seller/wallet')
+    revalidatePath('/seller/promotions')
+    return {
+      verified: true,
+      purpose,
+      alreadyProcessed: false,
+      creditedAmount: paidAmountNaira,
+    }
+  }
+
+  /* =========================================================================
+     2. SELLER SUBSCRIPTION (PRO / PRO MAX) — Strictly idempotent!
+     ========================================================================= */
+  if (purpose === 'seller_subscription') {
+    const sellerId = String(meta.seller_id || actingUserId || '').trim()
+    if (!sellerId) {
+      return { verified: false, purpose, message: 'Missing seller_id for subscription.' }
+    }
+
+    const { data: existingSub } = await adminDb
+      .from('audit_events')
+      .select('id')
+      .eq('action', 'seller_subscription_settled')
+      .eq('target_id', reference)
+      .maybeSingle()
+
+    if (existingSub) {
+      return { verified: true, purpose, alreadyProcessed: true }
+    }
+
+    const requestedPlan = String(meta.plan_key || meta.plan || 'pro').toLowerCase()
+    const isProMax = requestedPlan === 'pro_max'
+    const minRequired = isProMax ? 12000 : 5000
+
+    if (paidAmountNaira < minRequired) {
+      return {
+        verified: false,
+        purpose,
+        message: `Paid amount (₦${paidAmountNaira.toLocaleString()}) is below required ₦${minRequired.toLocaleString()} plan fee.`,
+      }
+    }
+
+    const planKey = isProMax ? 'pro_max' : 'pro'
+    const maxListings = isProMax ? 100 : 25
+    const promoCredits = isProMax ? 5000 : 2500
+
+    await adminDb
+      .from('profiles')
+      .update({
+        seller_plan: planKey,
+        subscription_tier: planKey,
+        subscription_plan: isProMax ? 'pro_max' : 'professional',
+        max_listings: maxListings,
+        updated_at: now,
+      })
+      .eq('id', sellerId)
+
+    // Credit monthly promotional wallet bonus ONCE per unique reference
+    const { data: existingWallet } = await adminDb
+      .from('ad_wallets')
+      .select('balance')
+      .eq('seller_id', sellerId)
+      .maybeSingle()
+
+    await adminDb.from('ad_wallets').upsert(
+      {
+        seller_id: sellerId,
+        balance: Number(existingWallet?.balance || 0) + promoCredits,
+        updated_at: now,
+      },
+      { onConflict: 'seller_id' }
+    )
+
+    await adminDb.from('audit_events').insert({
+      actor_id: sellerId,
+      action: 'seller_subscription_settled',
+      target_type: 'subscription',
+      target_id: reference,
+      result: planKey,
+      metadata: {
+        seller_id: sellerId,
+        plan: planKey,
+        paid_amount: paidAmountNaira,
+        promo_credits: promoCredits,
+        reference,
+        settled_at: now,
+      },
+    })
+
+    revalidatePath('/seller/subscription')
+    revalidatePath('/seller/dashboard')
+    revalidatePath('/seller/wallet')
+    return {
+      verified: true,
+      purpose,
+      alreadyProcessed: false,
+      creditedAmount: promoCredits,
+    }
+  }
+
+  /* =========================================================================
+     3. BUYER TECHPASS MEMBERSHIP
+     ========================================================================= */
+  if (purpose === 'techpass_buyer') {
+    const buyerId = String(meta.buyer_id || actingUserId || '').trim()
+    if (!buyerId) {
+      return { verified: false, purpose, message: 'Missing buyer_id for TechPass.' }
+    }
+
+    const { data: existingTp } = await adminDb
+      .from('audit_events')
+      .select('id')
+      .eq('action', 'buyer_techpass_activated')
+      .eq('target_id', reference)
+      .maybeSingle()
+
+    if (existingTp) {
+      return { verified: true, purpose, alreadyProcessed: true }
+    }
+
+    if (paidAmountNaira < 2500) {
+      return {
+        verified: false,
+        purpose,
+        message: 'Paid amount is below ₦2,500 TechPass monthly fee.',
+      }
+    }
+
+    const expiresAt = new Date(
+      Date.now() + 30 * 24 * 60 * 60 * 1000
+    ).toISOString()
+
+    await adminDb.from('audit_events').insert({
+      actor_id: buyerId,
+      action: 'buyer_techpass_activated',
+      target_type: 'techpass',
+      target_id: reference,
+      result: 'active',
+      metadata: {
+        buyer_id: buyerId,
+        amount_paid: paidAmountNaira,
+        reference,
+        activated_at: now,
+        expires_at: expiresAt,
+      },
+    })
+
+    revalidatePath('/subscription')
+    revalidatePath('/checkout')
+    return { verified: true, purpose, alreadyProcessed: false }
+  }
+
+  /* =========================================================================
+     4. MARKETPLACE HARDWARE ORDER (Single or Multi-Seller Split)
+     ========================================================================= */
+  const { data: existingOrders } = await adminDb
+    .from('orders')
+    .select('id, order_number')
+    .eq('payment_reference', reference)
+
+  if (existingOrders && existingOrders.length > 0) {
+    return {
+      verified: true,
+      purpose: 'marketplace_order',
+      alreadyProcessed: true,
+      orderId: existingOrders[0].id,
+      orderNumber: existingOrders[0].order_number || undefined,
+      orderIds: existingOrders.map((o) => o.id),
+    }
+  }
+
+  const buyerId = String(meta.buyer_id || actingUserId || '').trim()
+  if (!buyerId) {
+    return { verified: false, purpose, message: 'Missing buyer_id on order payment.' }
+  }
+
+  const rawItems = Array.isArray(meta.items)
+    ? (meta.items as VerifiedMetadataItem[])
+    : []
+
+  if (rawItems.length === 0) {
+    return { verified: false, purpose, message: 'No verified order items found in payment metadata.' }
+  }
+
+  // Re-fetch authoritative product records & seller profiles from DB
+  const productIds = Array.from(new Set(rawItems.map((i) => String(i.id))))
+  const [{ data: dbProducts }, policy] = await Promise.all([
+    adminDb
+      .from('products')
+      .select('id, title, price, seller_id, stock_quantity, status, images, condition')
+      .in('id', productIds),
+    getPlatformPolicyConfig(),
+  ])
+
+  const productMap = new Map<string, (NonNullable<typeof dbProducts>)[number]>()
+  for (const p of dbProducts || []) productMap.set(p.id, p)
+
+  // Group items by seller_id so multi-seller carts become separate orders
+  const sellerGroups = new Map<string, VerifiedMetadataItem[]>()
+  let expectedSubtotal = 0
+
+  for (const item of rawItems) {
+    const dbProd = productMap.get(String(item.id))
+    const unitPrice = dbProd ? Number(dbProd.price) : Number(item.price || 0)
+    const sellerId = dbProd ? dbProd.seller_id : String(item.seller_id || '')
+    const qty = Math.max(1, Math.floor(Number(item.quantity || 1)))
+
+    if (!sellerId || unitPrice <= 0) continue
+
+    expectedSubtotal += unitPrice * qty
+    const group = sellerGroups.get(sellerId) || []
+    group.push({
+      id: String(item.id),
+      title: dbProd?.title || item.title || 'Hardware Device',
+      price: unitPrice,
+      quantity: qty,
+      seller_id: sellerId,
+      image:
+        (Array.isArray(dbProd?.images) && dbProd.images[0]) ||
+        item.image ||
+        null,
+      condition: dbProd?.condition || item.condition || null,
+    })
+    sellerGroups.set(sellerId, group)
+  }
+
+  if (sellerGroups.size === 0) {
+    return {
+      verified: false,
+      purpose,
+      message: 'Could not resolve valid products for this order.',
+    }
+  }
+
+  const deliveryMethod =
+    String(meta.delivery_method || 'delivery') === 'pickup'
+      ? 'pickup'
+      : 'delivery'
+  const deliveryFeeTotal =
+    deliveryMethod === 'delivery' ? Math.max(0, Number(meta.delivery_fee || 0)) : 0
+  const discountTotal = Math.max(0, Number(meta.discount_amount || 0))
+  const expectedTotal = Math.max(100, expectedSubtotal + deliveryFeeTotal - discountTotal)
+
+  // Reject underpaid tampered transactions (allow ₦1 rounding buffer)
+  if (paidAmountNaira + 1 < expectedTotal) {
+    return {
+      verified: false,
+      purpose,
+      message: `Underpaid transaction detected (paid ₦${paidAmountNaira.toLocaleString()}, expected ₦${expectedTotal.toLocaleString()}).`,
+    }
+  }
+
+  const sellerIds = Array.from(sellerGroups.keys())
+  const { data: sellerProfiles } = await adminDb
+    .from('profiles')
+    .select('id, seller_plan, subscription_tier, subscription_plan')
+    .in('id', sellerIds)
+
+  const sellerProfileMap = new Map<string, Record<string, unknown>>()
+  for (const sp of sellerProfiles || []) {
+    sellerProfileMap.set(sp.id, sp as Record<string, unknown>)
+  }
+
+  const createdOrderIds: string[] = []
+  let firstOrderNumber = ''
+  let groupIndex = 0
+
+  for (const [sellerId, groupItems] of sellerGroups.entries()) {
+    const groupSubtotal = groupItems.reduce(
+      (sum, i) => sum + i.price * i.quantity,
+      0
+    )
+    // Assign delivery fee to the primary order group (or evenly if needed)
+    const groupDeliveryFee = groupIndex === 0 ? deliveryFeeTotal : 0
+    const groupDiscountShare =
+      expectedSubtotal > 0
+        ? Math.round((groupSubtotal / expectedSubtotal) * discountTotal)
+        : 0
+    const groupGross = Math.max(
+      100,
+      groupSubtotal + groupDeliveryFee - groupDiscountShare
+    )
+
+    const sellerProf = sellerProfileMap.get(sellerId)
+    const isPro = isProSellerProfile(sellerProf)
+
+    const split = calculateOrderSplit({
+      amount: groupGross,
+      deliveryFee: groupDeliveryFee,
+      deliveryPartnerSplitPercent: policy.deliveryPartnerSplitPercent,
+      isProSeller: isPro,
+      isAttributedAd: false,
+      standardCommissionRate: policy.standardCommissionRate,
+      proCommissionRate: policy.proCommissionRate,
+      promoteAdFeeRate: policy.promoteAdFeeRate,
+    })
+
+    const orderNumber = generateOrderNumber()
+    if (!firstOrderNumber) firstOrderNumber = orderNumber
+    const handoverOtp = generateHandoverOtp()
+    const leadItem = groupItems[0]
+
+    const { data: insertedOrder, error: orderErr } = await adminDb
+      .from('orders')
+      .insert({
+        order_number: orderNumber,
+        buyer_id: buyerId,
+        seller_id: sellerId,
+        product_id: leadItem.id,
+        amount: groupGross,
+        total_amount: groupGross,
+        marketplace_fee: split.marketplaceFee,
+        seller_payout: split.netSellerPayout,
+        payment_reference: reference,
+        payment_status: 'paid',
+        order_status: 'paid',
+        status: 'paid',
+        delivery_status: 'not_delivered',
+        payout_status: 'on_hold',
+        dispute_status: 'none',
+        delivery_method: deliveryMethod,
+        delivery_area: String(meta.delivery_area || 'Abuja'),
+        delivery_address: String(meta.delivery_address || meta.delivery_area || 'Abuja'),
+        delivery_otp: handoverOtp,
+        protection_days: policy.buyerProtectionDays,
+        created_at: now,
+        updated_at: now,
+      })
+      .select('id')
+      .single()
+
+    if (orderErr || !insertedOrder) {
+      console.error('Failed to insert settled order:', orderErr)
+      continue
+    }
+
+    createdOrderIds.push(insertedOrder.id)
+
+    // Decrement product stock safely
+    for (const item of groupItems) {
+      const dbProd = productMap.get(item.id)
+      if (!dbProd) continue
+      const currentStock = Number(dbProd.stock_quantity ?? 1)
+      const nextStock = Math.max(0, currentStock - item.quantity)
+      await adminDb
+        .from('products')
+        .update({
+          stock_quantity: nextStock,
+          ...(nextStock === 0 ? { status: 'sold' } : {}),
+          updated_at: now,
+        })
+        .eq('id', item.id)
+    }
+
+    // Record payment_records & financial_ledger entries
+    try {
+      await adminDb.from('payment_records').insert({
+        order_id: insertedOrder.id,
+        buyer_id: buyerId,
+        seller_id: sellerId,
+        reference,
+        amount: groupGross,
+        status: 'paid',
+        provider: 'paystack',
+        created_at: now,
+      })
+    } catch {}
+
+    try {
+      await recordOrderPaymentCaptureLedger({
+        orderId: insertedOrder.id,
+        buyerId,
+        sellerId,
+        split,
+        paymentReference: reference,
+      })
+    } catch (ledgerErr) {
+      console.error('Ledger write warning:', ledgerErr)
+    }
+
+    // Standardized Spec §26 event sequence + order_checkout_completed items archive
+    await adminDb.from('audit_events').insert([
+      {
+        actor_id: buyerId,
+        action: 'PAYMENT_VERIFIED',
+        target_type: 'order',
+        target_id: insertedOrder.id,
+        result: 'paid',
+        metadata: {
+          order_number: orderNumber,
+          payment_reference: reference,
+          amount_paid: groupGross,
+          channel: tx.channel || 'paystack',
+        },
+      },
+      {
+        actor_id: buyerId,
+        action: 'order_checkout_completed',
+        target_type: 'order',
+        target_id: insertedOrder.id,
+        result: 'paid',
+        metadata: {
+          order_number: orderNumber,
+          payment_reference: reference,
+          items: groupItems,
+          product_subtotal: split.productSubtotal,
+          delivery_fee: split.deliveryFee,
+          delivery_partner_earning: split.deliveryPartnerEarning,
+          marketplace_fee: split.marketplaceFee,
+          net_seller_payout: split.netSellerPayout,
+          promo_code: meta.promo_code || null,
+          discount_amount: groupDiscountShare,
+          buyer_notes: meta.buyer_notes || null,
+        },
+      },
+    ])
+
+    groupIndex += 1
+  }
+
+  // Record promo code redemption once so per-user single-use vouchers cannot be replayed
+  if (meta.promo_code && createdOrderIds.length > 0) {
+    await adminDb.from('audit_events').insert({
+      actor_id: buyerId,
+      action: 'promo_code_redeemed',
+      target_type: 'promo_code',
+      target_id: String(meta.promo_code).toUpperCase(),
+      result: 'redeemed',
+      metadata: {
+        code: String(meta.promo_code).toUpperCase(),
+        reference,
+        discount_amount: discountTotal,
+        order_ids: createdOrderIds,
+      },
+    })
+  }
+
+  revalidatePath('/orders')
+  revalidatePath('/seller/orders')
+  revalidatePath('/admin/orders')
+
+  if (createdOrderIds.length === 0) {
+    return {
+      verified: false,
+      purpose,
+      message: 'Payment succeeded but order creation encountered a database error. Please contact support with your reference.',
+    }
+  }
+
+  return {
+    verified: true,
+    purpose: 'marketplace_order',
+    alreadyProcessed: false,
+    orderId: createdOrderIds[0],
+    orderNumber: firstOrderNumber,
+    orderIds: createdOrderIds,
+  }
+}

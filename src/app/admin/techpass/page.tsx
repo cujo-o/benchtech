@@ -12,7 +12,6 @@ import {
   ShieldCheck,
   Store,
   Users,
-  Sparkles,
 } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'

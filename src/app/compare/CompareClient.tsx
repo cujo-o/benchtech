@@ -22,12 +22,26 @@ function resolveFirstImage(images: any): string | null {
   return null
 }
 
+const BLOCKED_SPEC_KEYS = new Set([
+  'serial_number',
+  'ownership_proof_url',
+  'product_verification',
+  'imei',
+  'imei_raw',
+  'purchase_cost',
+])
+
 function parseProductSpecs(specs: any): Record<string, string> {
   if (!specs) return {}
   if (typeof specs === 'object' && !Array.isArray(specs)) {
     const out: Record<string, string> = {}
     for (const [k, v] of Object.entries(specs)) {
-      if (v !== null && v !== undefined && String(v).trim() !== '') {
+      if (
+        !BLOCKED_SPEC_KEYS.has(k.toLowerCase()) &&
+        v !== null &&
+        v !== undefined &&
+        String(v).trim() !== ''
+      ) {
         out[k] = String(v)
       }
     }

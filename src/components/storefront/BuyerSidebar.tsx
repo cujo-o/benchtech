@@ -10,7 +10,7 @@ import {
   ShieldCheck,
   Megaphone,
   Tag,
-  Sparkles,
+  Compass,
   Scale,
   Wrench,
   Disc,
@@ -47,8 +47,6 @@ export function BuyerSidebar() {
       const saved = localStorage.getItem('benchtech_buyer_sidebar_collapsed')
       if (saved !== null) {
         setIsCollapsed(saved === 'true')
-      } else if (window.innerWidth < 1280) {
-        setIsCollapsed(true)
       }
     } catch {}
   }, [])
@@ -192,14 +190,14 @@ export function BuyerSidebar() {
             </Link>
           )}
 
-          {/* Tech Advisor (BenchTech AI) */}
+          {/* Tech Advisor */}
           <Link
             href="/assistant"
-            title={isCollapsed ? 'BenchTech AI' : undefined}
+            title={isCollapsed ? 'Tech Advisor' : undefined}
             className={linkClass(isActive('/assistant'))}
           >
-            <Sparkles className="w-4 h-4 shrink-0" />
-            {!isCollapsed && <span>BenchTech AI</span>}
+            <Compass className="w-4 h-4 shrink-0" />
+            {!isCollapsed && <span>Tech Advisor</span>}
           </Link>
 
           {/* Compare & Build Group */}

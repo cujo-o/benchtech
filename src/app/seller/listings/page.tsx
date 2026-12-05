@@ -3,10 +3,8 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  toggleSellerListingStatus,
-  deleteSellerListing,
-} from './actions'
+import { toggleSellerListingStatus } from './actions'
+import { DeleteListingButton } from './DeleteListingButton'
 import {
   Boxes,
   Plus,
@@ -15,7 +13,6 @@ import {
   CheckCircle2,
   EyeOff,
   Eye,
-  Trash2,
   Edit3,
   ExternalLink,
 } from 'lucide-react'
@@ -111,17 +108,16 @@ export default async function SellerListingsPage({
             })`,
           },
         ].map((tab) => (
-          <Link key={tab.id} href={`/seller/listings?status=${tab.id}`}>
-            <button
-              type="button"
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 transition cursor-pointer ${
-                activeTab === tab.id
-                  ? 'bg-blue-600 text-white shadow-2xs'
-                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
-              }`}
-            >
-              {tab.label}
-            </button>
+          <Link
+            key={tab.id}
+            href={`/seller/listings?status=${tab.id}`}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 transition ${
+              activeTab === tab.id
+                ? 'bg-blue-600 text-white shadow-2xs'
+                : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+            }`}
+          >
+            {tab.label}
           </Link>
         ))}
       </div>
@@ -263,21 +259,10 @@ export default async function SellerListingsPage({
                     </Button>
                   </form>
 
-                  <form
-                    action={async () => {
-                      'use server'
-                      await deleteSellerListing(item.id)
-                    }}
-                  >
-                    <Button
-                      type="submit"
-                      size="sm"
-                      variant="ghost"
-                      className="text-xs font-bold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-xl h-9 px-2.5 cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
-                  </form>
+                  <DeleteListingButton
+                    productId={item.id}
+                    productTitle={item.title}
+                  />
                 </div>
               </div>
             )

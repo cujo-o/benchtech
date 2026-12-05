@@ -35,14 +35,14 @@ export default async function SellerPayoutSchedulePage() {
   const nextPayoutTotal = eligibleOrders.reduce((acc, curr) => acc + Number(curr.seller_payout || 0), 0)
 
   return (
-    <div className="p-3 sm:p-6 lg:p-8 space-y-6 max-w-6xl mx-auto w-full text-slate-900 dark:text-slate-100">
+    <div className="space-y-6 w-full text-slate-900 dark:text-slate-100">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs">
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-xl sm:text-2xl font-black">Payout Schedule</h1>
             <Badge className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-bold">
-              Automated Transfers
+              Escrow Settlement
             </Badge>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">

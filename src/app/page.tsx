@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { getSponsoredProducts } from '@/lib/ads/getSponsoredProducts'
 import { BenchTechLogo } from '@/components/BenchTechLogo'
+import { ThemeToggleButton } from '@/components/ThemeToggleButton'
 import { AdImpressionTracker } from '@/components/storefront/AdImpressionTracker'
 import { AdProductCardWrapper } from '@/components/storefront/AdProductCardWrapper'
 import { Button } from '@/components/ui/button'
@@ -17,7 +18,6 @@ import {
   MapPin,
   Package,
   Search,
-  Settings,
 } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'
@@ -122,7 +122,7 @@ export default async function LandingGatewayPage() {
 
   const allPublished = rawProducts || []
 
-  // Second: Featured Products (shuffled among featured)
+  // Second: Featured Products (shuffled among featured — not paid ads)
   const featuredPool = shuffleArray(
     allPublished.filter((p) => p.is_featured && !seenIds.has(p.id))
   )
@@ -130,7 +130,7 @@ export default async function LandingGatewayPage() {
     seenIds.add(feat.id)
     finalProducts.push({
       product: feat,
-      isSponsored: true,
+      isSponsored: false,
       sellerId: feat.seller_id,
     })
   }
@@ -210,13 +210,7 @@ export default async function LandingGatewayPage() {
             >
               Sellers
             </Link>
-            <Link
-              href="/settings"
-              title="Appearance & Settings"
-              className="p-2 rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-            >
-              <Settings className="w-4 h-4" />
-            </Link>
+            <ThemeToggleButton />
             <Link href="/login">
               <Button
                 size="sm"
@@ -235,6 +229,25 @@ export default async function LandingGatewayPage() {
               </Button>
             </Link>
           </div>
+        </div>
+
+        {/* Mobile Search Bar for Android Visitors */}
+        <div className="md:hidden px-4 pb-3">
+          <form action="/products" method="GET" className="relative">
+            <input
+              type="text"
+              name="q"
+              placeholder="Search laptops, phones, consoles in Abuja..."
+              className="w-full h-10 pl-3.5 pr-11 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+            <button
+              type="submit"
+              aria-label="Search hardware"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 bg-blue-600 hover:bg-blue-700 text-white p-2 rounded-lg"
+            >
+              <Search className="w-3.5 h-3.5" />
+            </button>
+          </form>
         </div>
       </header>
 
@@ -538,8 +551,8 @@ export default async function LandingGatewayPage() {
             <Link href="/sellers" className="hover:text-blue-600 transition">
               Verified Sellers
             </Link>
-            <Link href="/settings" className="hover:text-blue-600 transition">
-              Settings &amp; Theme
+            <Link href="/deals" className="hover:text-blue-600 transition">
+              Deals
             </Link>
             <Link href="/help" className="hover:text-blue-600 transition">
               Help

@@ -20,6 +20,8 @@ import {
   AlertCircle,
   Lock,
   CheckCircle2,
+  Tag,
+  X,
 } from 'lucide-react'
 
 const ABUJA_DISTRICTS = [
@@ -46,9 +48,17 @@ interface CheckoutClientProps {
     district: string
     streetAddress: string
   }
+  deliveryFeePolicy?: number
+  protectionDays?: number
+  hasActiveTechPass?: boolean
 }
 
-export function CheckoutClient({ initialUser }: CheckoutClientProps) {
+export function CheckoutClient({
+  initialUser,
+  deliveryFeePolicy = 2500,
+  protectionDays = 7,
+  hasActiveTechPass = false,
+}: CheckoutClientProps) {
   const { items, updateQuantity, removeItem, getSubtotal, getTotalItems } =
     useCartStore()
 
@@ -68,6 +78,16 @@ export function CheckoutClient({ initialUser }: CheckoutClientProps) {
   )
   const [buyerNotes, setBuyerNotes] = useState('')
 
+  // Promo code state (supports TechSpin reward vouchers & Seller Promo Codes)
+  const [promoInput, setPromoInput] = useState('')
+  const [promoLoading, setPromoLoading] = useState(false)
+  const [promoError, setPromoError] = useState<string | null>(null)
+  const [appliedPromo, setAppliedPromo] = useState<{
+    code: string
+    discountAmount: number
+    label: string
+  } | null>(null)
+
   useEffect(() => {
     setMounted(true)
   }, [])
@@ -79,8 +99,52 @@ export function CheckoutClient({ initialUser }: CheckoutClientProps) {
   const subtotal = getSubtotal()
   const totalCount = getTotalItems()
   const dispatchFee =
-    items.length === 0 ? 0 : deliveryMethod === 'delivery' ? 2500 : 0
-  const grandTotal = subtotal + dispatchFee
+    items.length === 0 || deliveryMethod === 'pickup' || hasActiveTechPass
+      ? 0
+      : deliveryFeePolicy
+  const promoDiscount = appliedPromo
+    ? Math.min(subtotal + dispatchFee, appliedPromo.discountAmount)
+    : 0
+  const grandTotal = Math.max(0, subtotal + dispatchFee - promoDiscount)
+
+  async function handleApplyPromo() {
+    const code = promoInput.trim().toUpperCase()
+    if (!code) return
+    setPromoLoading(true)
+    setPromoError(null)
+    try {
+      const res = await fetch('/api/checkout/validate-promo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code,
+          subtotal,
+          deliveryFee: dispatchFee,
+          items: items.map((i) => ({
+            id: i.id,
+            seller_id: i.seller_id,
+            price: Number(i.price || 0),
+            quantity: Number(i.quantity || 1),
+          })),
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok || !data.valid) {
+        setPromoError(data.error || 'Invalid promo code.')
+        setAppliedPromo(null)
+      } else {
+        setAppliedPromo({
+          code: data.code || code,
+          discountAmount: Number(data.discountAmount || 0),
+          label: data.label || 'Promo Applied',
+        })
+      }
+    } catch {
+      setPromoError('Could not check promo code.')
+    } finally {
+      setPromoLoading(false)
+    }
+  }
 
   async function handleCheckoutSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -94,29 +158,22 @@ export function CheckoutClient({ initialUser }: CheckoutClientProps) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          amount: grandTotal,
           email: email.trim(),
           metadata: {
             purpose: 'marketplace_order',
-            buyer_id: initialUser.id,
             buyer_name: fullName.trim(),
             buyer_phone: phone.trim(),
             delivery_area: district,
-            delivery_address: streetAddress.trim(),
+            delivery_address:
+              deliveryMethod === 'pickup'
+                ? `In-Store Pickup (${district})`
+                : streetAddress.trim(),
             delivery_method: deliveryMethod,
-            delivery_fee: dispatchFee,
+            promo_code: appliedPromo?.code || null,
             buyer_notes: buyerNotes.trim(),
             items: items.map((item) => ({
               id: item.id,
-              title: item.title,
-              price: Number(item.price || 0),
               quantity: Number(item.quantity || 1),
-              image: item.image || '',
-              seller_id: item.seller_id,
-              seller_name: item.seller_name || '',
-              condition: item.condition || 'used',
-              brand: item.brand || '',
-              specs: item.specs || {},
             })),
           },
         }),
@@ -137,19 +194,19 @@ export function CheckoutClient({ initialUser }: CheckoutClientProps) {
   }
 
   return (
-    <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6">
-      <div className="flex items-center justify-between">
+    <main className="max-w-6xl w-full mx-auto px-3.5 sm:px-6 py-5 sm:py-10 space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <Link
           href="/feed"
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400 transition"
+          className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400 transition py-1"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>Continue Shopping</span>
         </Link>
 
         <Badge className="bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-bold">
-          <ShieldCheck className="w-3.5 h-3.5 mr-1" />
-          Escrow &amp; 7-Day Inspection Protected
+          <ShieldCheck className="w-3.5 h-3.5 mr-1 shrink-0" />
+          Escrow &amp; {protectionDays}-Day Inspection Protected
         </Badge>
       </div>
 
@@ -163,7 +220,7 @@ export function CheckoutClient({ initialUser }: CheckoutClientProps) {
             Add electronics or hardware from our catalog to proceed with checkout.
           </p>
           <Link href="/products" className="inline-block pt-2">
-            <Button className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl h-10 px-5">
+            <Button className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl h-10 px-5 cursor-pointer">
               Explore Catalog
             </Button>
           </Link>
@@ -173,20 +230,17 @@ export function CheckoutClient({ initialUser }: CheckoutClientProps) {
           onSubmit={handleCheckoutSubmit}
           className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
         >
-          {/* Left 7 Cols: Cart Items Review + Delivery & Contact Info */}
           <div className="lg:col-span-7 space-y-6">
-            {/* 1. Items in Order (With Quantity & Spec Controls) */}
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                <div>
-                  <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
-                    1. Review Hardware Items ({totalCount}{' '}
-                    {totalCount === 1 ? 'Unit' : 'Units'})
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Adjust quantities or inspect item details before payment
-                  </p>
-                </div>
+            {/* 1. Cart Items */}
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-6 shadow-xs space-y-4">
+              <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
+                <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
+                  1. Review Hardware Items ({totalCount}{' '}
+                  {totalCount === 1 ? 'Unit' : 'Units'})
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Prices and stock are re-verified server-side before Paystack checkout
+                </p>
               </div>
 
               <div className="space-y-3">
@@ -233,40 +287,42 @@ export function CheckoutClient({ initialUser }: CheckoutClientProps) {
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200/60 dark:border-slate-700/60 shrink-0">
+                      <div className="flex items-center justify-between sm:justify-end gap-2.5 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200/60 dark:border-slate-700/60 shrink-0">
                         <div className="inline-flex items-center gap-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-1">
                           <button
                             type="button"
+                            aria-label={`Decrease quantity for ${item.title}`}
                             onClick={() =>
                               updateQuantity(item.id, item.quantity - 1)
                             }
-                            className="w-6 h-6 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                           >
-                            <Minus className="w-3 h-3" />
+                            <Minus className="w-3.5 h-3.5" />
                           </button>
-                          <span className="text-xs font-black text-slate-900 dark:text-white min-w-6 text-center">
+                          <span className="text-xs font-black text-slate-900 dark:text-white min-w-7 text-center">
                             {item.quantity}
                           </span>
                           <button
                             type="button"
+                            aria-label={`Increase quantity for ${item.title}`}
                             onClick={() =>
-                              updateQuantity(item.id, item.quantity + 1)
+                              updateQuantity(item.id, Math.min(10, item.quantity + 1))
                             }
-                            className="w-6 h-6 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                           >
-                            <Plus className="w-3 h-3" />
+                            <Plus className="w-3.5 h-3.5" />
                           </button>
                         </div>
 
-                        <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-white min-w-[90px] text-right">
+                        <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-white min-w-[85px] text-right">
                           ₦{lineTotal.toLocaleString()}
                         </span>
 
                         <button
                           type="button"
                           onClick={() => removeItem(item.id)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 transition cursor-pointer"
-                          title="Remove item"
+                          aria-label={`Remove ${item.title}`}
+                          className="w-9 h-9 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 flex items-center justify-center transition cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -278,14 +334,14 @@ export function CheckoutClient({ initialUser }: CheckoutClientProps) {
             </div>
 
             {/* 2. Delivery & Contact Information */}
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs space-y-5">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-6 shadow-xs space-y-5">
               <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
                 <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
                   <MapPin className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                   <span>2. Abuja Delivery &amp; Contact Information</span>
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Used for courier coordination and your 6-digit delivery handover OTP.
+                  Used for courier coordination and your private 6-digit handover OTP.
                 </p>
               </div>
 
@@ -296,7 +352,6 @@ export function CheckoutClient({ initialUser }: CheckoutClientProps) {
                 </div>
               )}
 
-              {/* Fulfillment Method Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
@@ -310,10 +365,14 @@ export function CheckoutClient({ initialUser }: CheckoutClientProps) {
                   <Truck className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
                   <div className="text-xs">
                     <span className="font-black text-slate-900 dark:text-white block">
-                      Direct Abuja Dispatch (₦2,500)
+                      Direct Abuja Dispatch (
+                      {hasActiveTechPass
+                        ? 'Free with TechPass'
+                        : `₦${deliveryFeePolicy.toLocaleString()}`}
+                      )
                     </span>
                     <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Same-day courier delivery to your address with physical inspection.
+                      Courier delivery to your address with physical inspection.
                     </span>
                   </div>
                 </button>
@@ -333,7 +392,7 @@ export function CheckoutClient({ initialUser }: CheckoutClientProps) {
                       In-Store Plaza Pickup (Free)
                     </span>
                     <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Inspect and collect at the verified seller&apos;s Abuja store.
+                      Inspect and collect directly at the seller&apos;s Abuja store.
                     </span>
                   </div>
                 </button>
@@ -350,7 +409,7 @@ export function CheckoutClient({ initialUser }: CheckoutClientProps) {
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Your full name"
-                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
 
@@ -364,7 +423,7 @@ export function CheckoutClient({ initialUser }: CheckoutClientProps) {
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="080 1234 5678"
-                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
               </div>
@@ -380,7 +439,7 @@ export function CheckoutClient({ initialUser }: CheckoutClientProps) {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@example.com"
-                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
 
@@ -391,7 +450,7 @@ export function CheckoutClient({ initialUser }: CheckoutClientProps) {
                   <select
                     value={district}
                     onChange={(e) => setDistrict(e.target.value)}
-                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-bold focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-bold text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
                     {ABUJA_DISTRICTS.map((d) => (
                       <option
@@ -406,19 +465,21 @@ export function CheckoutClient({ initialUser }: CheckoutClientProps) {
                 </div>
               </div>
 
-              <div className="text-xs">
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Street Address / Landmark in Abuja
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={streetAddress}
-                  onChange={(e) => setStreetAddress(e.target.value)}
-                  placeholder="House number, estate, street name, nearest landmark"
-                  className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
+              {deliveryMethod === 'delivery' && (
+                <div className="text-xs">
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Street Address / Landmark in Abuja
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={streetAddress}
+                    onChange={(e) => setStreetAddress(e.target.value)}
+                    placeholder="House number, estate, street name, nearest landmark"
+                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+              )}
 
               <div className="text-xs">
                 <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
@@ -428,14 +489,14 @@ export function CheckoutClient({ initialUser }: CheckoutClientProps) {
                   rows={2}
                   value={buyerNotes}
                   onChange={(e) => setBuyerNotes(e.target.value)}
-                  placeholder="Preferred delivery time window or gate access instructions..."
-                  className="w-full p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="Preferred time window or gate instructions..."
+                  className="w-full p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
             </div>
           </div>
 
-          {/* Right 5 Cols: Order Summary & Escrow Protection Breakdown */}
+          {/* Right Column: Order Summary & Promo Code */}
           <div className="lg:col-span-5 space-y-4 lg:sticky lg:top-20">
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs space-y-5">
               <h2 className="text-base font-black text-slate-900 dark:text-white border-b border-slate-100 dark:border-slate-800 pb-3">
@@ -461,6 +522,64 @@ export function CheckoutClient({ initialUser }: CheckoutClientProps) {
                 ))}
               </div>
 
+              {/* Promo / Voucher Input */}
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
+                  <Tag className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Promo Code or Daily Reward Voucher</span>
+                </label>
+
+                {appliedPromo ? (
+                  <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <span className="font-mono font-black text-emerald-700 dark:text-emerald-300">
+                        {appliedPromo.code}
+                      </span>
+                      <span className="block text-[11px] text-emerald-600 dark:text-emerald-400 truncate">
+                        {appliedPromo.label} (-₦
+                        {appliedPromo.discountAmount.toLocaleString()})
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAppliedPromo(null)
+                        setPromoInput('')
+                      }}
+                      aria-label="Remove promo code"
+                      className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={promoInput}
+                      onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                      placeholder="Enter promo code..."
+                      className="flex-1 h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono font-bold uppercase text-slate-900 dark:text-white"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={promoLoading || !promoInput.trim()}
+                      onClick={handleApplyPromo}
+                      className="h-10 px-4 rounded-xl text-xs font-bold cursor-pointer"
+                    >
+                      {promoLoading ? 'Checking...' : 'Apply'}
+                    </Button>
+                  </div>
+                )}
+
+                {promoError && (
+                  <p className="text-[11px] font-semibold text-red-600 dark:text-red-400">
+                    {promoError}
+                  </p>
+                )}
+              </div>
+
               <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2 text-xs">
                 <div className="flex justify-between text-slate-500 dark:text-slate-400">
                   <span>Hardware Subtotal ({totalCount} items)</span>
@@ -471,7 +590,9 @@ export function CheckoutClient({ initialUser }: CheckoutClientProps) {
                 <div className="flex justify-between text-slate-500 dark:text-slate-400">
                   <span>
                     {deliveryMethod === 'delivery'
-                      ? 'Abuja Courier Dispatch'
+                      ? hasActiveTechPass
+                        ? 'Abuja Dispatch (TechPass)'
+                        : 'Abuja Courier Dispatch'
                       : 'Store Pickup'}
                   </span>
                   <span className="font-bold text-slate-900 dark:text-white">
@@ -480,8 +601,14 @@ export function CheckoutClient({ initialUser }: CheckoutClientProps) {
                       : `₦${dispatchFee.toLocaleString()}`}
                   </span>
                 </div>
+                {promoDiscount > 0 && (
+                  <div className="flex justify-between text-emerald-600 dark:text-emerald-400 font-bold">
+                    <span>Promo Discount</span>
+                    <span>-₦{promoDiscount.toLocaleString()}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-slate-500 dark:text-slate-400">
-                  <span>7-Day Buyer Inspection Escrow</span>
+                  <span>{protectionDays}-Day Buyer Inspection Escrow</span>
                   <span className="font-bold text-emerald-600 dark:text-emerald-400">
                     Included
                   </span>
@@ -524,13 +651,13 @@ export function CheckoutClient({ initialUser }: CheckoutClientProps) {
                   <p className="flex items-start gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
                     <span>
-                      Funds are held in escrow — the seller is not paid until delivery is verified.
+                      Funds are held in escrow until verified delivery and the {protectionDays}-day inspection window completes.
                     </span>
                   </p>
                   <p className="flex items-start gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
                     <span>
-                      You receive a 6-digit Handover OTP to give the courier only after inspecting the hardware.
+                      Share your private 6-digit Handover OTP only after inspecting the hardware.
                     </span>
                   </p>
                 </div>

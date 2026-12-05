@@ -115,6 +115,21 @@ export async function createSponsoredSearchCampaign(formData: {
     return { success: false, error: 'Please select at least one product' }
   }
 
+  // Enforce ownership of every selected product before creating campaign
+  const { data: ownedProducts } = await supabase
+    .from('products')
+    .select('id')
+    .in('id', formData.productIds)
+    .eq('seller_id', user.id)
+
+  const verifiedProductIds = (ownedProducts || []).map((p) => p.id)
+  if (verifiedProductIds.length === 0) {
+    return {
+      success: false,
+      error: 'None of the selected products belong to your store.',
+    }
+  }
+
   const duration = formData.durationDays || 30
   const endDate = new Date(Date.now() + duration * 24 * 60 * 60 * 1000).toISOString()
 
@@ -138,8 +153,8 @@ export async function createSponsoredSearchCampaign(formData: {
     return { success: false, error: campaignError?.message || 'Failed to create campaign' }
   }
 
-  // 2. Link Selected Products
-  const productRows = formData.productIds.map((pid) => ({
+  // 2. Link Verified Products
+  const productRows = verifiedProductIds.map((pid) => ({
     campaign_id: campaign.id,
     product_id: pid,
   }))

@@ -22,6 +22,7 @@ import {
 
 export function VerificationReviewCard({ item }: { item: any }) {
   const [loading, setLoading] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [feedbackMode, setFeedbackMode] = useState<'action' | 'reject' | null>(null)
   const [note, setNote] = useState('')
 
@@ -31,9 +32,12 @@ export function VerificationReviewCard({ item }: { item: any }) {
     : item.legal_name || 'Seller Applicant'
 
   const handleApprove = async () => {
+    setErrorMsg(null)
     setLoading(true)
     try {
       await approveSellerVerificationAction(item.seller_id)
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Approval failed.')
     } finally {
       setLoading(false)
     }
@@ -41,6 +45,7 @@ export function VerificationReviewCard({ item }: { item: any }) {
 
   const handleSubmitNote = async () => {
     if (!note.trim()) return
+    setErrorMsg(null)
     setLoading(true)
     try {
       if (feedbackMode === 'action') {
@@ -50,6 +55,8 @@ export function VerificationReviewCard({ item }: { item: any }) {
       }
       setFeedbackMode(null)
       setNote('')
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not save decision.')
     } finally {
       setLoading(false)
     }
@@ -165,11 +172,23 @@ export function VerificationReviewCard({ item }: { item: any }) {
           <p className="font-mono font-bold text-blue-600 dark:text-blue-400">
             {item.account_number} • {item.bank_name}
           </p>
-          <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1 pt-0.5">
-            <CheckCircle2 className="w-3.5 h-3.5" /> Name Match Confirmed
-          </p>
+          {item.bank_name_matched ? (
+            <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1 pt-0.5">
+              <CheckCircle2 className="w-3.5 h-3.5" /> Bank Holder Name Matched
+            </p>
+          ) : (
+            <p className="text-[11px] text-amber-600 dark:text-amber-400 font-bold flex items-center gap-1 pt-0.5">
+              <AlertTriangle className="w-3.5 h-3.5" /> Manual Name Check Required
+            </p>
+          )}
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs font-semibold text-red-700 dark:text-red-300">
+          {errorMsg}
+        </div>
+      )}
 
       {/* Document Evidence Links */}
       <div className="flex flex-wrap items-center gap-2 pt-1">

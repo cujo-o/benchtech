@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
 import { Navbar } from '@/components/Navbar'
 import { BuyerSidebar } from '@/components/storefront/BuyerSidebar'
+import { CompareDrawer } from '@/components/CompareDrawer'
 import { ProductsCatalogClient } from './ProductsCatalogClient'
 import { ArrowLeft } from 'lucide-react'
 
@@ -35,17 +36,24 @@ export default async function ProductsCatalogPage({
       )
       .eq('status', 'published')
       .order('is_featured', { ascending: false, nullsFirst: false })
-      .order('created_at', { ascending: false }),
+      .order('created_at', { ascending: false })
+      .limit(120),
   ])
 
+  const filteredByCondition =
+    params?.condition && params.condition !== 'all'
+      ? (products || []).filter((p) => p.condition === params.condition)
+      : products || []
+
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
+    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       <Navbar />
+      <CompareDrawer />
 
       <div className="w-full flex flex-1">
         {user && <BuyerSidebar />}
 
-        <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8">
+        <main className="flex-1 min-w-0 p-3.5 sm:p-6 lg:p-8">
           <div className="max-w-[1440px] mx-auto space-y-4">
             {!user && (
               <div>
@@ -60,7 +68,7 @@ export default async function ProductsCatalogPage({
             )}
 
             <ProductsCatalogClient
-              initialProducts={products || []}
+              initialProducts={filteredByCondition}
               initialCategory={params?.category || 'all'}
               initialQuery={params?.q || ''}
               isAuthenticated={Boolean(user)}

@@ -1,8 +1,15 @@
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
-import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
-import { createClient as createAdminClient } from '@supabase/supabase-js'
+import {
+  getAdminDb,
+  isAdminProfile,
+  stripSensitiveSpecs,
+} from '@/lib/supabase/admin'
+import {
+  confirmOrderDelivery,
+  cancelUnshippedBuyerOrder,
+} from '@/app/actions/orderProtection'
 import { Navbar } from '@/components/Navbar'
 import { formatSpecLabel } from '@/lib/specs/categorySpecs'
 import { resolveOrderItemsForOrder } from '@/lib/orders/resolveOrderItems'
@@ -21,25 +28,20 @@ import {
   AlertTriangle,
   Cpu,
   RotateCcw,
+  Phone,
+  Scale,
 } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'
 
-function getAdminDb() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  return createAdminClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
-}
-
 export default async function OrderDetailsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>
+  searchParams: Promise<{ dispute?: string }>
 }) {
-  const { id } = await params
+  const [{ id }, sp] = await Promise.all([params, searchParams])
   const supabase = await createClient()
   const {
     data: { user },
@@ -55,7 +57,8 @@ export default async function OrderDetailsPage({
     { data: order },
     { data: viewerProfile },
     { data: checkoutAudit },
-    { data: allCatalogProducts },
+    { data: orderDispute },
+    { data: orderRefund },
   ] = await Promise.all([
     adminDb
       .from('orders')
@@ -70,7 +73,7 @@ export default async function OrderDetailsPage({
       .maybeSingle(),
     adminDb
       .from('profiles')
-      .select('role, is_admin')
+      .select('role, roles, is_admin')
       .eq('id', user.id)
       .maybeSingle(),
     adminDb
@@ -78,83 +81,78 @@ export default async function OrderDetailsPage({
       .select('metadata')
       .eq('target_id', id)
       .eq('action', 'order_checkout_completed')
+      .order('created_at', { ascending: false })
+      .limit(1)
       .maybeSingle(),
     adminDb
-      .from('products')
-      .select(
-        '*, profiles!products_seller_id_fkey(id, business_name, full_name, district, tech_trust_status)'
-      ),
+      .from('disputes')
+      .select('id, case_number, status')
+      .eq('order_id', id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    adminDb
+      .from('refunds')
+      .select('id, status, amount')
+      .eq('order_id', id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ])
 
   if (!order) {
     notFound()
   }
 
-  const isAdmin =
-    viewerProfile?.role === 'admin' || viewerProfile?.is_admin === true
-  if (
-    order.buyer_id !== user.id &&
-    order.seller_id !== user.id &&
-    !isAdmin
-  ) {
+  const isAdmin = isAdminProfile(viewerProfile)
+  const isBuyer = order.buyer_id === user.id
+  const isSeller = order.seller_id === user.id
+
+  if (!isBuyer && !isSeller && !isAdmin) {
     redirect('/orders')
   }
 
   const purchasedItems = resolveOrderItemsForOrder({
     order,
     auditItems: checkoutAudit?.metadata?.items,
-    allCatalogProducts: allCatalogProducts || [],
+    allCatalogProducts: [],
   })
 
   const isCancelled = order.order_status === 'cancelled'
   const isRefunded = order.order_status === 'refunded'
-  const isDispatched =
-    order.delivery_status === 'dispatched' ||
-    order.delivery_status === 'verified'
+  const isException = order.delivery_status === 'exception'
   const isDelivered =
     order.delivery_status === 'verified' ||
     order.order_status === 'delivered' ||
     order.order_status === 'completed'
+  const isDispatched =
+    ['dispatched', 'picked_up', 'in_transit', 'arrived', 'verified'].includes(
+      String(order.delivery_status || '')
+    ) || isDelivered
 
-  async function buyerConfirmDeliveryAction(): Promise<void> {
+  const protectionEndsDate = order.protection_ends_at
+    ? new Date(order.protection_ends_at)
+    : null
+  const nowMs = Date.now()
+  const protectionDaysLeft = protectionEndsDate
+    ? Math.max(
+        0,
+        Math.ceil((protectionEndsDate.getTime() - nowMs) / (1000 * 60 * 60 * 24))
+      )
+    : 0
+  const isProtectionActive =
+    isDelivered &&
+    order.payout_status !== 'paid' &&
+    (!protectionEndsDate || protectionEndsDate.getTime() > nowMs)
+
+  async function handleBuyerConfirmDelivery(): Promise<void> {
     'use server'
-    const db = getAdminDb()
-    const now = new Date()
-    const protectionEnds = new Date(
-      now.getTime() + 7 * 24 * 60 * 60 * 1000
-    ).toISOString()
-
-    await db
-      .from('orders')
-      .update({
-        delivery_status: 'verified',
-        order_status: 'delivered',
-        payout_status: 'on_hold',
-        delivered_at: now.toISOString(),
-        protection_ends_at: protectionEnds,
-        updated_at: now.toISOString(),
-      })
-      .eq('id', id)
-
-    revalidatePath(`/orders/${id}`)
-    revalidatePath('/orders')
+    await confirmOrderDelivery(id)
   }
 
-  async function buyerCancelUnshippedAction(): Promise<void> {
+  async function handleBuyerCancelOrder(): Promise<void> {
     'use server'
-    const db = getAdminDb()
-    await db
-      .from('orders')
-      .update({
-        order_status: 'cancelled',
-        status: 'cancelled',
-        payout_status: 'cancelled',
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', id)
-
-    revalidatePath(`/orders/${id}`)
-    revalidatePath('/orders')
+    await cancelUnshippedBuyerOrder(id)
   }
 
   const orderRef =
@@ -163,7 +161,7 @@ export default async function OrderDetailsPage({
   const totalUnits = purchasedItems.reduce((sum, i) => sum + i.quantity, 0)
 
   const STAGES = [
-    { key: 'placed', label: 'Placed', done: true, icon: CheckCircle2 },
+    { key: 'placed', label: 'Paid', done: true, icon: CheckCircle2 },
     {
       key: 'preparing',
       label: 'Preparing',
@@ -172,39 +170,61 @@ export default async function OrderDetailsPage({
     },
     {
       key: 'dispatched',
-      label: 'Dispatched',
+      label:
+        order.delivery_status === 'arrived'
+          ? 'Arrived'
+          : order.delivery_status === 'in_transit'
+          ? 'In Transit'
+          : 'Dispatched',
       done: isDispatched,
       icon: Truck,
     },
     {
       key: 'delivered',
-      label: 'Delivered',
+      label: 'Verified',
       done: isDelivered,
       icon: ShieldCheck,
     },
   ]
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
+    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       <Navbar />
 
-      <main className="max-w-4xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6">
-        <div className="flex items-center justify-between">
+      <main className="max-w-4xl w-full mx-auto px-3.5 sm:px-6 py-5 sm:py-10 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <Link
-            href="/orders"
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400"
+            href={isSeller && !isBuyer ? '/seller/orders' : '/orders'}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400 py-1"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to My Orders</span>
+            <span>{isSeller && !isBuyer ? 'Back to Seller Orders' : 'Back to My Orders'}</span>
           </Link>
 
           <Link
             href="/help"
-            className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline"
+            className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline py-1"
           >
             Need Help with This Order?
           </Link>
         </div>
+
+        {sp?.dispute === 'created' && (
+          <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 font-semibold flex flex-wrap items-center justify-between gap-2">
+            <span className="flex items-center gap-2">
+              <Scale className="w-4 h-4 text-amber-600 shrink-0" />
+              Dispute opened — seller payout is now frozen pending evidence review.
+            </span>
+            {orderDispute && (
+              <Link
+                href={`/disputes/${orderDispute.id}`}
+                className="underline font-bold"
+              >
+                View Case {orderDispute.case_number}
+              </Link>
+            )}
+          </div>
+        )}
 
         {/* 1. Order Reference & Total Banner */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -218,14 +238,16 @@ export default async function OrderDetailsPage({
               </span>
               <Badge
                 className={`text-[10px] font-bold uppercase ${
-                  isCancelled || isRefunded
+                  isCancelled || isRefunded || isException
                     ? 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300'
                     : isDelivered
                     ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
                     : 'bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300'
                 }`}
               >
-                {order.order_status || order.status || 'Paid'}
+                {isException
+                  ? 'Delivery Exception'
+                  : order.order_status || order.status || 'Paid'}
               </Badge>
             </div>
             <p className="text-xs text-slate-400">
@@ -253,9 +275,26 @@ export default async function OrderDetailsPage({
 
         {/* 2. Order Delivery Progress */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs space-y-6">
-          <h2 className="text-xs font-black uppercase tracking-wider text-slate-400">
-            Order Delivery Progress
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xs font-black uppercase tracking-wider text-slate-400">
+              Order Delivery Progress
+            </h2>
+            {order.courier_name && (
+              <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                <Truck className="w-3.5 h-3.5 text-sky-600" />
+                <span className="font-bold">{order.courier_name}</span>
+                {order.courier_phone && (
+                  <a
+                    href={`tel:${order.courier_phone}`}
+                    className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 font-bold hover:underline"
+                  >
+                    <Phone className="w-3 h-3" />
+                    <span>{order.courier_phone}</span>
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
 
           <div className="grid grid-cols-4 gap-2 text-center">
             {STAGES.map((st) => {
@@ -272,7 +311,7 @@ export default async function OrderDetailsPage({
                     <Icon className="w-4 h-4" />
                   </div>
                   <span
-                    className={`text-xs font-bold ${
+                    className={`text-[11px] sm:text-xs font-bold ${
                       st.done
                         ? 'text-slate-900 dark:text-white'
                         : 'text-slate-400'
@@ -286,11 +325,51 @@ export default async function OrderDetailsPage({
           </div>
 
           {isCancelled || isRefunded ? (
-            <div className="p-4 rounded-2xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300 font-semibold flex items-center gap-2.5">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>
-                This order has been {order.order_status}. No further delivery action is required.
+            <div className="p-4 rounded-2xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300 font-semibold flex flex-wrap items-center justify-between gap-3">
+              <span className="flex items-center gap-2.5">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>
+                  This order has been {order.order_status}. No further delivery action is required.
+                </span>
               </span>
+              {orderRefund && (
+                <Link href={`/refunds/${orderRefund.id}`}>
+                  <Button size="sm" variant="outline" className="text-xs font-bold rounded-xl h-9">
+                    Track Refund
+                  </Button>
+                </Link>
+              )}
+            </div>
+          ) : isException ? (
+            <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <p className="font-black flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>Delivery Exception Logged — Seller Payout On Hold</span>
+                </p>
+                <p className="text-amber-800 dark:text-amber-300">
+                  {order.delivery_exception ||
+                    'A delivery issue was recorded by the courier. Our team is reviewing next steps.'}
+                </p>
+              </div>
+              {isBuyer && (
+                <Link
+                  href={
+                    orderDispute
+                      ? `/disputes/${orderDispute.id}`
+                      : `/orders/${order.id}/dispute`
+                  }
+                  className="shrink-0"
+                >
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="text-xs font-bold rounded-xl h-10 border-amber-300 dark:border-amber-700"
+                  >
+                    {orderDispute ? `Open Case ${orderDispute.case_number}` : 'Open Dispute'}
+                  </Button>
+                </Link>
+              )}
             </div>
           ) : !isDispatched ? (
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
@@ -301,18 +380,18 @@ export default async function OrderDetailsPage({
                     Awaiting Seller Dispatch in Abuja
                   </p>
                   <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Your payment is held safely in escrow. Once the seller dispatches your order with a courier, your 6-digit Handover OTP and delivery confirmation controls will unlock here.
+                    Payment is held in escrow. Once the seller submits pre-dispatch evidence and marks this order ready for pickup, delivery tracking and your private 6-digit Handover OTP will appear here.
                   </p>
                 </div>
               </div>
 
-              {order.buyer_id === user.id && (
-                <form action={buyerCancelUnshippedAction} className="shrink-0">
+              {isBuyer && (
+                <form action={handleBuyerCancelOrder} className="shrink-0">
                   <Button
                     type="submit"
                     size="sm"
                     variant="outline"
-                    className="text-xs font-bold rounded-xl h-9 px-3.5 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-red-600 gap-1.5 cursor-pointer"
+                    className="text-xs font-bold rounded-xl h-10 px-4 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-red-600 gap-1.5 cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>Cancel Unshipped Order</span>
@@ -325,28 +404,38 @@ export default async function OrderDetailsPage({
               <div className="space-y-1.5">
                 <p className="font-black text-sm text-slate-900 dark:text-white flex items-center gap-2">
                   <Truck className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                  <span>Order Dispatched — Inspect Hardware Before Handover</span>
+                  <span>
+                    {order.delivery_status === 'arrived'
+                      ? 'Courier Has Arrived — Inspect Hardware Before Handover'
+                      : order.delivery_status === 'in_transit'
+                      ? 'Order In Transit — Inspect Hardware Upon Arrival'
+                      : 'Order Dispatched — Inspect Hardware Before Handover'}
+                  </span>
                 </p>
                 <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Inspect the physical condition and specifications upon arrival. Share this 6-digit Handover OTP with the courier (or click Confirm below) <strong>only after</strong> you have received and inspected the item:
+                  {isBuyer
+                    ? 'Inspect the physical condition and specifications upon arrival. Share your private 6-digit Handover OTP with the courier only after you are satisfied with the hardware.'
+                    : 'Delivery is in progress. Only the buyer has access to the private 6-digit Handover OTP for delivery verification.'}
                 </p>
-                {order.delivery_otp && (
-                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-800 mt-1">
+
+                {/* SECURITY FIX: ONLY the buyer (never the seller!) can view delivery_otp */}
+                {isBuyer && order.delivery_otp && (
+                  <div className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-800 mt-1">
                     <span className="text-[10px] font-bold uppercase text-slate-400">
-                      Handover OTP:
+                      Private Handover OTP:
                     </span>
-                    <span className="font-mono font-black text-sm tracking-widest text-blue-600 dark:text-blue-400">
+                    <span className="font-mono font-black text-base tracking-widest text-blue-600 dark:text-blue-400">
                       {order.delivery_otp}
                     </span>
                   </div>
                 )}
               </div>
 
-              {order.buyer_id === user.id && (
-                <form action={buyerConfirmDeliveryAction} className="shrink-0">
+              {isBuyer && (
+                <form action={handleBuyerConfirmDelivery} className="shrink-0">
                   <Button
                     type="submit"
-                    className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl h-10 px-5 cursor-pointer"
+                    className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl h-11 px-5 cursor-pointer"
                   >
                     Confirm I Received This Order
                   </Button>
@@ -358,42 +447,77 @@ export default async function OrderDetailsPage({
               <div className="space-y-1">
                 <p className="font-black text-sm text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  <span>Delivery Verified — 7-Day Buyer Inspection Active</span>
+                  <span>
+                    {isProtectionActive
+                      ? `Delivery Verified — ${protectionDaysLeft} Day${
+                          protectionDaysLeft === 1 ? '' : 's'
+                        } of Buyer Protection Remaining`
+                      : 'Delivery Verified — Inspection Window Completed'}
+                  </span>
                 </p>
                 <p className="text-emerald-800 dark:text-emerald-300">
-                  Your order was marked delivered. You are covered by the 7-day inspection window until{' '}
-                  {order.protection_ends_at
-                    ? new Date(order.protection_ends_at).toLocaleDateString('en-NG')
-                    : '7 days from delivery'}
-                  .
+                  {order.delivered_at
+                    ? `Verified on ${new Date(order.delivered_at).toLocaleDateString(
+                        'en-NG'
+                      )}. `
+                    : ''}
+                  {isProtectionActive && protectionEndsDate
+                    ? `Buyer inspection coverage runs until ${protectionEndsDate.toLocaleDateString(
+                        'en-NG'
+                      )}.`
+                    : 'This order has completed its inspection window.'}
                 </p>
               </div>
 
-              <Link href={`/orders/${order.id}/dispute`} className="shrink-0">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="text-xs font-bold rounded-xl h-9 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 cursor-pointer"
-                >
-                  Report Hardware Issue
-                </Button>
-              </Link>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                {orderDispute ? (
+                  <Link href={`/disputes/${orderDispute.id}`}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="text-xs font-bold rounded-xl h-10 border-amber-400 text-amber-800 dark:text-amber-200 cursor-pointer"
+                    >
+                      View Dispute ({orderDispute.case_number})
+                    </Button>
+                  </Link>
+                ) : isBuyer && isProtectionActive ? (
+                  <Link href={`/orders/${order.id}/dispute`}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="text-xs font-bold rounded-xl h-10 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 cursor-pointer"
+                    >
+                      Report Hardware Issue
+                    </Button>
+                  </Link>
+                ) : null}
+
+                {orderRefund && (
+                  <Link href={`/refunds/${orderRefund.id}`}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="text-xs font-bold rounded-xl h-10 cursor-pointer"
+                    >
+                      Refund Status
+                    </Button>
+                  </Link>
+                )}
+              </div>
             </div>
           )}
         </div>
 
-        {/* 3. All Purchased Products & Full Technical Specifications */}
+        {/* 3. Purchased Products & Specs */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs space-y-5">
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-            <div>
-              <h2 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white">
-                Purchased Hardware &amp; Specifications ({purchasedItems.length}{' '}
-                {purchasedItems.length === 1 ? 'Product' : 'Products'})
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Use these recorded specifications to verify each device upon delivery
-              </p>
-            </div>
+          <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
+            <h2 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white">
+              Purchased Hardware &amp; Specifications ({purchasedItems.length}{' '}
+              {purchasedItems.length === 1 ? 'Product' : 'Products'})
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Verify each device against these recorded specifications upon delivery
+            </p>
           </div>
 
           <div className="space-y-5">
@@ -402,13 +526,11 @@ export default async function OrderDetailsPage({
               const qty = Number(item.quantity || 1)
               const lineTotal = unitPrice * qty
 
-              const specEntries = Object.entries(item.specs || {}).filter(
-                ([k, v]) =>
-                  v &&
-                  typeof v === 'string' &&
-                  !['ownership_proof_url', 'serial_number', 'product_verification'].includes(
-                    k
-                  )
+              const safeSpecs = stripSensitiveSpecs(
+                item.specs as Record<string, unknown> | undefined
+              )
+              const specEntries = Object.entries(safeSpecs).filter(
+                ([, v]) => v && typeof v === 'string'
               )
 
               return (
@@ -417,7 +539,7 @@ export default async function OrderDetailsPage({
                   className="p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 space-y-4"
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="flex items-center gap-4 min-w-0">
+                    <div className="flex items-center gap-3.5 min-w-0">
                       <Link
                         href={`/products/${item.id}`}
                         className="w-20 h-20 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-2 flex items-center justify-center shrink-0 overflow-hidden"
@@ -553,11 +675,13 @@ export default async function OrderDetailsPage({
               <span>
                 {order.payout_status === 'paid'
                   ? 'Settled to Seller'
+                  : order.payout_status === 'eligible'
+                  ? 'Eligible for Seller Payout'
                   : 'Protected in Escrow Hold'}
               </span>
             </p>
             <p className="text-slate-500 dark:text-slate-400">
-              Funds are only released after verified delivery and inspection.
+              Seller product payout is released only after verified delivery and inspection.
             </p>
           </div>
         </div>

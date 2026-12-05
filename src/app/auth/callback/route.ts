@@ -1,15 +1,11 @@
 import { createServerClient } from '@supabase/ssr'
-import { createClient as createAdminClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
-
-function getAdminClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  return createAdminClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
-}
+import {
+  getAdminDb,
+  hasCompletedSellerOnboarding,
+  isAdminProfile,
+  sanitizeRedirectPath,
+} from '@/lib/supabase/admin'
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url)
@@ -73,7 +69,7 @@ export async function GET(request: NextRequest) {
     }
 
     const user = data.user
-    const adminDb = getAdminClient()
+    const adminDb = getAdminDb()
     const isSellerIntent =
       requestedRole === 'seller' || user.user_metadata?.role === 'seller'
 
@@ -128,26 +124,18 @@ export async function GET(request: NextRequest) {
       } catch {}
     }
 
-    const hasCompletedSellerOnboarding =
-      existingProfile?.verification_state === 'verified' ||
-      existingProfile?.verification_state === 'under_review' ||
-      existingProfile?.verification_state === 'action_required' ||
-      existingProfile?.tech_trust_status === 'verified' ||
-      existingProfile?.tech_trust_status === 'pending'
-
-    const isAdmin =
-      existingProfile?.role === 'admin' || existingProfile?.is_admin === true
+    const onboarded = hasCompletedSellerOnboarding(existingProfile)
+    const isAdmin = isAdminProfile(existingProfile)
+    const safeNext = nextParam ? sanitizeRedirectPath(nextParam, '') : ''
 
     let targetPath = '/feed'
-    if (nextParam && nextParam.startsWith('/')) {
-      targetPath = nextParam
+    if (safeNext) {
+      targetPath = safeNext
     } else if (isSellerIntent) {
-      targetPath = hasCompletedSellerOnboarding
-        ? '/seller/dashboard'
-        : '/seller/onboarding'
+      targetPath = onboarded ? '/seller/dashboard' : '/seller/onboarding'
     } else if (isAdmin) {
       targetPath = '/admin'
-    } else if (hasCompletedSellerOnboarding) {
+    } else if (onboarded) {
       targetPath = '/seller/dashboard'
     }
 

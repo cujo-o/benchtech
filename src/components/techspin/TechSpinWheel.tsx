@@ -4,7 +4,6 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import {
-  Sparkles,
   Award,
   CheckCircle2,
   Copy,
@@ -76,7 +75,7 @@ export function TechSpinWheel() {
     <div className="w-full flex flex-col items-center justify-center py-6">
       <div className="text-center space-y-2 mb-8">
         <div className="inline-flex items-center gap-1.5 bg-blue-50 text-blue-600 px-3 py-1 rounded-full text-xs font-bold">
-          <Sparkles className="w-3.5 h-3.5" /> BenchTech Daily Rewards
+          <Award className="w-3.5 h-3.5" /> BenchTech Daily Rewards
         </div>
         <h1 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">
           TechSpin Lucky Wheel

@@ -1,4 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
+import { getAdminDb } from '@/lib/supabase/admin'
+import { getPlatformPolicyConfig } from '@/lib/platformSettings'
 import { Navbar } from '@/components/Navbar'
 import { CheckoutClient } from './CheckoutClient'
 
@@ -15,29 +17,49 @@ export default async function CheckoutPage() {
     data: { user },
   } = await supabase.auth.getUser()
 
-  let profile: any = null
+  const policy = await getPlatformPolicyConfig()
+
+  let profile: Record<string, unknown> | null = null
+  let hasActiveTechPass = false
+
   if (user) {
-    const { data } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', user.id)
-      .maybeSingle()
-    profile = data
+    const adminDb = getAdminDb()
+    const [{ data: prof }, { data: tpEvent }] = await Promise.all([
+      supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
+      adminDb
+        .from('audit_events')
+        .select('metadata')
+        .eq('actor_id', user.id)
+        .eq('action', 'buyer_techpass_activated')
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    ])
+    profile = prof as Record<string, unknown> | null
+    const tpMeta = (tpEvent?.metadata || {}) as Record<string, unknown>
+    hasActiveTechPass = Boolean(
+      tpMeta.expires_at && new Date(String(tpMeta.expires_at)) > new Date()
+    )
   }
 
   const initialUser = {
     id: user?.id || null,
     email: user?.email || '',
-    fullName: profile?.full_name || profile?.business_name || '',
-    phone: profile?.phone || '',
-    district: profile?.district || 'Wuse 2',
-    streetAddress: profile?.street_address || profile?.address || '',
+    fullName: String(profile?.full_name || profile?.business_name || ''),
+    phone: String(profile?.phone || ''),
+    district: String(profile?.district || 'Wuse 2'),
+    streetAddress: String(profile?.street_address || profile?.address || ''),
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
+    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       <Navbar />
-      <CheckoutClient initialUser={initialUser} />
+      <CheckoutClient
+        initialUser={initialUser}
+        deliveryFeePolicy={policy.deliveryFeeNaira}
+        protectionDays={policy.buyerProtectionDays}
+        hasActiveTechPass={hasActiveTechPass}
+      />
     </div>
   )
 }

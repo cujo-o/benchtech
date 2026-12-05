@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createAdminClient } from '@supabase/supabase-js'
+import { getPlatformPolicyConfig } from '@/lib/platformSettings'
 
 function getAdminDb() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
@@ -49,8 +50,12 @@ export async function adminVerifyOrderDelivery(
   deliveredByName?: string
 ): Promise<void> {
   const { user, profile, adminDb } = await requireAdmin()
+  const policy = await getPlatformPolicyConfig()
   const now = new Date()
-  const protectionEnds = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString()
+  const protectionDays = policy.buyerProtectionDays || 7
+  const protectionEnds = new Date(
+    now.getTime() + protectionDays * 24 * 60 * 60 * 1000
+  ).toISOString()
 
   const { data: existingOrder } = await adminDb
     .from('orders')
@@ -199,6 +204,15 @@ export async function adminReleaseOrderPayout(orderId: string): Promise<void> {
 
 export async function adminRefundOrder(orderId: string): Promise<void> {
   const { user, adminDb } = await requireAdmin()
+  const now = new Date().toISOString()
+
+  const { data: order } = await adminDb
+    .from('orders')
+    .select('id, buyer_id, seller_id, total_amount, amount, payment_reference')
+    .eq('id', orderId)
+    .maybeSingle()
+
+  const refundAmount = Number(order?.total_amount || order?.amount || 0)
 
   await adminDb
     .from('orders')
@@ -206,9 +220,23 @@ export async function adminRefundOrder(orderId: string): Promise<void> {
       order_status: 'refunded',
       status: 'refunded',
       payout_status: 'cancelled',
-      updated_at: new Date().toISOString(),
+      updated_at: now,
     })
     .eq('id', orderId)
+
+  if (order) {
+    try {
+      await adminDb.from('refunds').insert({
+        order_id: orderId,
+        buyer_id: order.buyer_id,
+        seller_id: order.seller_id,
+        amount: refundAmount,
+        status: 'approved',
+        reason: 'Admin full refund arbitration',
+        created_at: now,
+      })
+    } catch {}
+  }
 
   await adminDb.from('audit_events').insert({
     actor_id: user.id,
@@ -216,11 +244,104 @@ export async function adminRefundOrder(orderId: string): Promise<void> {
     target_type: 'order',
     target_id: orderId,
     result: 'refunded',
+    metadata: { amount: refundAmount },
   })
 
   revalidatePath('/admin/orders')
+  revalidatePath(`/admin/orders/${orderId}`)
   revalidatePath('/admin/disputes')
+  revalidatePath(`/orders/${orderId}`)
   revalidatePath('/admin')
+}
+
+export async function adminPartialRefundOrder(formData: FormData): Promise<void> {
+  const { user, adminDb } = await requireAdmin()
+  const orderId = String(formData.get('orderId') || '').trim()
+  const refundAmount = Math.round(Number(formData.get('refundAmount') || 0))
+  const reason = String(formData.get('reason') || 'Admin partial refund settlement').trim()
+
+  if (!orderId || refundAmount <= 0) return
+
+  const { data: order } = await adminDb
+    .from('orders')
+    .select('*')
+    .eq('id', orderId)
+    .maybeSingle()
+
+  if (!order || order.payout_status === 'paid' || order.order_status === 'refunded') return
+
+  const gross = Number(order.total_amount || order.amount || 0)
+  const boundedRefund = Math.min(refundAmount, gross)
+  const remainingSellerNet = Math.max(0, Number(order.seller_payout || 0) - boundedRefund)
+  const now = new Date().toISOString()
+
+  try {
+    await adminDb.from('refunds').insert({
+      order_id: orderId,
+      buyer_id: order.buyer_id,
+      seller_id: order.seller_id,
+      amount: boundedRefund,
+      status: 'approved',
+      reason: `Partial refund: ${reason}`,
+      created_at: now,
+    })
+  } catch {}
+
+  if (remainingSellerNet > 0 && order.seller_id) {
+    const { data: sellerProf } = await adminDb
+      .from('profiles')
+      .select('available_payout')
+      .eq('id', order.seller_id)
+      .maybeSingle()
+
+    await adminDb
+      .from('profiles')
+      .update({
+        available_payout: Number(sellerProf?.available_payout || 0) + remainingSellerNet,
+        updated_at: now,
+      })
+      .eq('id', order.seller_id)
+  }
+
+  await adminDb
+    .from('orders')
+    .update({
+      order_status: 'completed',
+      status: 'completed',
+      payout_status: 'paid',
+      dispute_status: 'resolved',
+      updated_at: now,
+    })
+    .eq('id', orderId)
+
+  await adminDb
+    .from('disputes')
+    .update({
+      status: 'resolved',
+      resolution: 'partial_refund',
+      resolved_at: now,
+    })
+    .eq('order_id', orderId)
+    .neq('status', 'resolved')
+
+  await adminDb.from('audit_events').insert({
+    actor_id: user.id,
+    action: 'admin_issued_partial_refund',
+    target_type: 'order',
+    target_id: orderId,
+    result: 'partial_refund',
+    metadata: {
+      refund_amount: boundedRefund,
+      seller_net_released: remainingSellerNet,
+      reason,
+    },
+  })
+
+  revalidatePath('/admin/orders')
+  revalidatePath(`/admin/orders/${orderId}`)
+  revalidatePath('/admin/disputes')
+  revalidatePath(`/orders/${orderId}`)
+  revalidatePath('/seller/wallet')
 }
 
 /* =========================================================================
@@ -1027,10 +1148,34 @@ export async function adminSavePlatformSettings(formData: FormData) {
   const standardCommission = Number(formData.get('standardCommission') || 7.0)
   const proCommission = Number(formData.get('proCommission') || 5.0)
   const adSaleFee = Number(formData.get('adSaleFee') || 2.5)
-  const inspectionDays = Number(formData.get('inspectionDays') || 7)
+  const inspectionDays = Math.max(
+    1,
+    Math.min(30, Number(formData.get('inspectionDays') || 7))
+  )
   const highValueThreshold = Number(formData.get('highValueThreshold') || 800000)
-  const minWithdrawalAmount = Number(formData.get('minWithdrawalAmount') || 2000)
+  const minWithdrawalAmount = Number(
+    formData.get('minWithdrawalAmount') || 2000
+  )
   const abujaDispatchFee = Number(formData.get('abujaDispatchFee') || 2500)
+  const deliveryPartnerSplitPercent = Math.max(
+    10,
+    Math.min(100, Number(formData.get('deliveryPartnerSplitPercent') || 80))
+  )
+  const approvedProofMethod = String(
+    formData.get('approvedProofMethod') || 'otp'
+  )
+
+  try {
+    await adminDb.from('platform_settings').upsert(
+      {
+        id: 'global_config',
+        marketplace_commission_rate: standardCommission,
+        promote_product_rate: adSaleFee,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    )
+  } catch {}
 
   await adminDb.from('audit_events').insert({
     actor_id: user.id,
@@ -1046,11 +1191,15 @@ export async function adminSavePlatformSettings(formData: FormData) {
       highValueThreshold,
       minWithdrawalAmount,
       abujaDispatchFee,
+      deliveryPartnerSplitPercent,
+      approvedProofMethod,
     },
   })
 
   revalidatePath('/admin/settings')
   revalidatePath('/admin')
+  revalidatePath('/checkout')
+  revalidatePath('/delivery')
   return { success: true }
 }
 
@@ -1149,9 +1298,18 @@ export async function updateSellerSubscription(
   if (!sellerId) return { error: 'Seller ID required' }
 
   const normalizedTier =
-    plan === 'professional' || plan === 'pro' || plan === 'standard'
+    plan === 'pro_max'
+      ? 'pro_max'
+      : plan === 'professional' || plan === 'pro' || plan === 'standard'
       ? 'pro'
       : 'free'
+
+  const maxListingsValue =
+    typeof promoCredits === 'number' && promoCredits > 0
+      ? promoCredits
+      : normalizedTier === 'free'
+      ? 5
+      : 9999
 
   await adminDb
     .from('profiles')
@@ -1159,26 +1317,10 @@ export async function updateSellerSubscription(
       seller_plan: normalizedTier,
       subscription_tier: normalizedTier,
       subscription_plan: plan,
+      max_listings: maxListingsValue,
       updated_at: new Date().toISOString(),
     })
     .eq('id', sellerId)
-
-  if (typeof promoCredits === 'number' && promoCredits > 0) {
-    const { data: wallet } = await adminDb
-      .from('ad_wallets')
-      .select('balance')
-      .eq('seller_id', sellerId)
-      .maybeSingle()
-
-    await adminDb.from('ad_wallets').upsert(
-      {
-        seller_id: sellerId,
-        balance: Number(wallet?.balance || 0) + promoCredits,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'seller_id' }
-    )
-  }
 
   await adminDb.from('audit_events').insert({
     actor_id: user.id,
@@ -1186,7 +1328,7 @@ export async function updateSellerSubscription(
     target_type: 'profile',
     target_id: sellerId,
     result: normalizedTier,
-    metadata: { plan, promoCredits },
+    metadata: { plan, max_listings: maxListingsValue },
   })
 
   revalidatePath('/admin/techpass')

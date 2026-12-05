@@ -1,16 +1,8 @@
 import { NextResponse } from 'next/server'
 import crypto from 'crypto'
-import { createClient } from '@supabase/supabase-js'
+import { getAdminDb } from '@/lib/supabase/admin'
 
 export const dynamic = 'force-dynamic'
-
-function getSupabaseAdmin() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { persistSession: false, autoRefreshToken: false } }
-  )
-}
 
 function hashString(input: string) {
   return crypto.createHash('sha256').update(input).digest('hex')
@@ -18,46 +10,70 @@ function hashString(input: string) {
 
 export async function POST(req: Request) {
   try {
-    const supabase = getSupabaseAdmin()
-    const body = await req.json()
-    const { campaignId, productId, sellerId } = body
+    const supabase = getAdminDb()
+    const body = (await req.json().catch(() => ({}))) as {
+      campaignId?: string
+      productId?: string
+    }
+    const { campaignId, productId } = body
 
-    if (!campaignId || !productId || !sellerId) {
+    if (!campaignId || !productId) {
       return NextResponse.json({ error: 'Missing parameters' }, { status: 400 })
     }
 
-    // 1. Telemetry Capture
-    const forwarded = req.headers.get('x-forwarded-for') || '127.0.0.1'
-    const ip = forwarded.split(',')[0].trim()
+    // 1. Fetch Campaign, Link Verification, and Settings (never trust client-supplied sellerId!)
+    const [{ data: campaign }, { data: linkRow }, { data: settings }] =
+      await Promise.all([
+        supabase
+          .from('ad_campaigns')
+          .select('id, seller_id, type, status, max_cpc, spent_today, daily_budget')
+          .eq('id', campaignId)
+          .maybeSingle(),
+        supabase
+          .from('ad_campaign_products')
+          .select('product_id')
+          .eq('campaign_id', campaignId)
+          .eq('product_id', productId)
+          .maybeSingle(),
+        supabase
+          .from('platform_settings')
+          .select('cpc_suggested, attribution_window_days')
+          .eq('id', 'global_config')
+          .maybeSingle(),
+      ])
+
+    if (!campaign || campaign.status !== 'active' || !linkRow) {
+      return NextResponse.json({ proceed: true, billed: false })
+    }
+
+    const sellerId = String(campaign.seller_id)
+
+    // 2. Telemetry Capture (prefer platform-assigned IP header)
+    const realIp =
+      req.headers.get('x-vercel-forwarded-for') ||
+      req.headers.get('x-real-ip') ||
+      req.headers.get('x-forwarded-for') ||
+      '127.0.0.1'
+    const ip = realIp.split(',')[0].trim()
     const userAgent = req.headers.get('user-agent') || 'unknown'
     const ipHash = hashString(ip)
     const uaHash = hashString(userAgent)
 
-    // 2. Fetch Campaign & Settings
-    const [{ data: campaign }, { data: settings }] = await Promise.all([
-      supabase.from('ad_campaigns').select('*').eq('id', campaignId).single(),
-      supabase.from('platform_settings').select('*').eq('id', 'global_config').single(),
-    ])
-
-    if (!campaign || campaign.status !== 'active') {
-      return NextResponse.json({ proceed: true, billed: false })
-    }
-
-    // 3. Fraud & Validity Filtering:
-    // A) Bot check
-    const isBot = /bot|spider|crawl|headless/i.test(userAgent)
-    // B) Click flooding check (clicks from same IP on same product in past 15 mins)
+    // 3. Fraud & Validity Filtering
+    const isBot = /bot|spider|crawl|headless|curl|wget|python-requests/i.test(
+      userAgent
+    )
     const fifteenMinsAgo = new Date(Date.now() - 15 * 60 * 1000).toISOString()
     const { count: recentClicks } = await supabase
       .from('ad_events')
       .select('id', { count: 'exact', head: true })
-      .eq('product_id', productId)
+      .eq('campaign_id', campaignId)
       .eq('ip_hash', ipHash)
       .eq('event_type', 'click')
       .gte('created_at', fifteenMinsAgo)
 
     let isValid = true
-    let invalidReason = null
+    let invalidReason: string | null = null
 
     if (isBot) {
       isValid = false
@@ -69,38 +85,50 @@ export async function POST(req: Request) {
 
     let costCharged = 0
 
-    // 4. CPC Auction Deduction (Only for Sponsored Search)
+    // 4. CPC Deduction (conditional update to prevent negative balance)
     if (campaign.type === 'sponsored_search' && isValid) {
-      const actualCpc = Math.min(Number(campaign.max_cpc), Number(settings?.cpc_suggested || 100))
-      
-      // Atomic wallet deduction RPC
+      const actualCpc = Math.max(
+        10,
+        Math.min(Number(campaign.max_cpc || 100), Number(settings?.cpc_suggested || 100))
+      )
+
       const { data: wallet } = await supabase
         .from('ad_wallets')
         .select('balance, total_spent')
         .eq('seller_id', sellerId)
-        .single()
+        .maybeSingle()
 
-      if (wallet && wallet.balance >= actualCpc) {
-        costCharged = actualCpc
-        await supabase
+      if (wallet && Number(wallet.balance || 0) >= actualCpc) {
+        const nextBalance = Math.max(0, Number(wallet.balance) - actualCpc)
+        const { data: deducted } = await supabase
           .from('ad_wallets')
           .update({
-            balance: wallet.balance - actualCpc,
-            total_spent: (wallet.total_spent || 0) + actualCpc,
+            balance: nextBalance,
+            total_spent: Number(wallet.total_spent || 0) + actualCpc,
           })
           .eq('seller_id', sellerId)
+          .gte('balance', actualCpc)
+          .select('balance')
+          .maybeSingle()
 
-        // Increment today's campaign spend
-        const newSpentToday = Number(campaign.spent_today || 0) + actualCpc
-        const isExhausted = newSpentToday >= Number(campaign.daily_budget)
+        if (deducted) {
+          costCharged = actualCpc
+          const newSpentToday = Number(campaign.spent_today || 0) + actualCpc
+          const isExhausted =
+            newSpentToday >= Number(campaign.daily_budget || 0) ||
+            nextBalance < actualCpc
 
-        await supabase
-          .from('ad_campaigns')
-          .update({
-            spent_today: newSpentToday,
-            status: isExhausted ? 'exhausted' : 'active',
-          })
-          .eq('id', campaignId)
+          await supabase
+            .from('ad_campaigns')
+            .update({
+              spent_today: newSpentToday,
+              status: isExhausted ? 'exhausted' : 'active',
+            })
+            .eq('id', campaignId)
+        } else {
+          isValid = false
+          invalidReason = 'insufficient_wallet_balance'
+        }
       } else {
         isValid = false
         invalidReason = 'insufficient_wallet_balance'
@@ -124,7 +152,7 @@ export async function POST(req: Request) {
       .select('id')
       .single()
 
-    // 6. Set 7-day Attribution Cookie
+    // 6. Set Attribution Cookie
     const attrPayload = JSON.stringify({
       campaignId,
       productId,
@@ -134,7 +162,7 @@ export async function POST(req: Request) {
     })
 
     const response = NextResponse.json({ success: true, isValid, costCharged })
-    const days = settings?.attribution_window_days || 7
+    const days = Number(settings?.attribution_window_days || 7)
     response.cookies.set(`bt_attr_${productId}`, attrPayload, {
       maxAge: days * 24 * 60 * 60,
       path: '/',
@@ -143,7 +171,8 @@ export async function POST(req: Request) {
     })
 
     return response
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 })
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Click tracking error'
+    return NextResponse.json({ error: message }, { status: 500 })
   }
 }

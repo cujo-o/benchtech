@@ -51,10 +51,12 @@ export default async function AdminOrdersPage({
           seller:profiles!orders_seller_id_fkey(business_name, full_name, phone, district)
         `
         )
-        .order('created_at', { ascending: false }),
+        .order('created_at', { ascending: false })
+        .limit(150),
       adminDb
         .from('profiles')
-        .select('id, full_name, business_name, phone, role, roles, is_delivery'),
+        .select('id, full_name, business_name, phone, role, roles, is_delivery')
+        .limit(500),
       adminDb
         .from('audit_events')
         .select('target_id, actor_id, action, metadata, created_at')
@@ -64,7 +66,8 @@ export default async function AdminOrdersPage({
           'admin_verified_order_delivery',
           'admin_updated_order_deliverer',
         ])
-        .order('created_at', { ascending: false }),
+        .order('created_at', { ascending: false })
+        .limit(300),
     ])
 
   const profileMap = new Map<string, any>()
@@ -197,17 +200,13 @@ export default async function AdminOrdersPage({
             href={`/admin/orders?filter=${tab.id}${
               params?.q ? `&q=${encodeURIComponent(params.q)}` : ''
             }`}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 transition ${
+              activeFilter === tab.id
+                ? 'bg-blue-600 text-white shadow-2xs'
+                : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+            }`}
           >
-            <button
-              type="button"
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 transition cursor-pointer ${
-                activeFilter === tab.id
-                  ? 'bg-blue-600 text-white shadow-2xs'
-                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
-              }`}
-            >
-              {tab.label}
-            </button>
+            {tab.label}
           </Link>
         ))}
       </div>
@@ -233,6 +232,12 @@ export default async function AdminOrdersPage({
                     <span className="text-xs text-slate-400">
                       • {new Date(o.created_at).toLocaleDateString('en-NG')}
                     </span>
+                    <Link
+                      href={`/admin/orders/${o.id}`}
+                      className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline ml-1"
+                    >
+                      Evidence Chain →
+                    </Link>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">

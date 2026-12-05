@@ -4,7 +4,7 @@ import { Card } from '@/components/ui/card'
 import { Crown, Lock, ArrowLeft, CheckCircle2 } from 'lucide-react'
 
 interface ProGateProps {
-  profile: any
+  profile: Record<string, unknown> | null
   featureTitle: string
   featureDescription?: string
   children: React.ReactNode
@@ -16,10 +16,16 @@ export function ProGate({
   featureDescription,
   children,
 }: ProGateProps) {
+  const roles = Array.isArray(profile?.roles) ? profile.roles.map(String) : []
   const isPro =
     profile?.seller_plan === 'pro' ||
+    profile?.seller_plan === 'pro_max' ||
     profile?.subscription_tier === 'pro' ||
-    profile?.subscription_plan === 'professional'
+    profile?.subscription_tier === 'pro_max' ||
+    profile?.subscription_plan === 'professional' ||
+    profile?.role === 'admin' ||
+    profile?.is_admin === true ||
+    roles.includes('admin')
 
   if (isPro) {
     return <>{children}</>
@@ -37,14 +43,14 @@ export function ProGate({
 
         <div className="space-y-1.5 max-w-md mx-auto">
           <span className="inline-block text-[10px] font-black uppercase tracking-wider text-purple-600 dark:text-purple-400">
-            BenchTech Pro Feature
+            BenchTech Seller Pro Suite
           </span>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
             Unlock {featureTitle}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
             {featureDescription ||
-              `${featureTitle} is included with the Pro Seller plan to help you manage high-volume inventory and sales in Abuja.`}
+              `${featureTitle} is included with Seller Pro and Pro Max plans for growing hardware merchants in Abuja.`}
           </p>
         </div>
 
@@ -69,11 +75,11 @@ export function ProGate({
             </div>
             <div className="flex items-center gap-2">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-              <span>₦2,500 monthly ad credit</span>
+              <span>Intelligence Centre &amp; margin tools</span>
             </div>
             <div className="flex items-center gap-2">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-              <span>Bulk CSV upload &amp; analytics</span>
+              <span>Teams, branches &amp; promo scheduler</span>
             </div>
           </div>
         </div>
@@ -82,13 +88,13 @@ export function ProGate({
           <Link href="/seller/dashboard" className="w-full sm:w-auto">
             <Button
               variant="outline"
-              className="w-full sm:w-auto text-xs font-bold h-10 px-5 rounded-xl border-slate-200 dark:border-slate-700 gap-1.5"
+              className="w-full sm:w-auto text-xs font-bold h-10 px-5 rounded-xl border-slate-200 dark:border-slate-700 gap-1.5 cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" /> Back to Dashboard
             </Button>
           </Link>
           <Link href="/seller/subscription" className="w-full sm:w-auto">
-            <Button className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs h-10 px-6 rounded-xl">
+            <Button className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs h-10 px-6 rounded-xl cursor-pointer">
               Upgrade to Pro &rarr;
             </Button>
           </Link>

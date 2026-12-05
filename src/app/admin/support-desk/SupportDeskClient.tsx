@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import {
   OPERATIONAL_QUEUES,
   PRIORITY_SLA_HOURS,
@@ -31,6 +32,8 @@ export function SupportDeskClient({
   tickets: any[]
   deliveryExceptionsCount: number
 }) {
+  const router = useRouter()
+  const [actionError, setActionError] = useState<string | null>(null)
   const [queueFilter, setQueueFilter] = useState<string>('all')
   const [priorityFilter, setPriorityFilter] = useState<string>('all')
   const [statusFilter, setStatusFilter] = useState<string>('active')
@@ -108,10 +111,11 @@ export function SupportDeskClient({
   async function handleSaveTicketMeta(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (!activeTicket) return
+    setActionError(null)
     setSavingId(activeTicket.id)
 
     const fd = new FormData(e.currentTarget)
-    await adminUpdateSupportTicketAction({
+    const res = await adminUpdateSupportTicketAction({
       ticketId: activeTicket.id,
       status: (fd.get('status') as string) || activeTicket.status,
       priority: (fd.get('priority') as string) || activeTicket.priority,
@@ -123,23 +127,32 @@ export function SupportDeskClient({
     })
 
     setSavingId(null)
-    window.location.reload()
+    if (!res?.ok) {
+      setActionError(res?.error || 'Could not update ticket.')
+      return
+    }
+    router.refresh()
   }
 
   async function handleSendStaffReply() {
     if (!activeTicket || !replyText.trim()) return
+    setActionError(null)
     setSavingId(activeTicket.id)
 
-    await adminAddTicketMessageAction({
+    const res = await adminAddTicketMessageAction({
       ticketId: activeTicket.id,
       message: replyText,
       isInternalNote,
       nextStatus: isInternalNote ? undefined : replyNextStatus,
     })
 
-    setReplyText('')
     setSavingId(null)
-    window.location.reload()
+    if (!res?.ok) {
+      setActionError(res?.error || 'Could not send reply.')
+      return
+    }
+    setReplyText('')
+    router.refresh()
   }
 
   return (
@@ -170,7 +183,13 @@ export function SupportDeskClient({
         </div>
       </div>
 
-      {/* Proactive Operational Intelligence Alerts (Section 13) */}
+      {actionError && (
+        <div className="p-3.5 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs font-bold text-red-700 dark:text-red-300">
+          {actionError}
+        </div>
+      )}
+
+      {/* Priority Queue Alerts */}
       {(p1Tickets.length > 0 ||
         overdueTickets.length > 0 ||
         deliveryExceptionsCount > 0) && (
@@ -178,7 +197,7 @@ export function SupportDeskClient({
           <div className="flex items-center gap-2.5 font-bold text-amber-900 dark:text-amber-200">
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
             <span>
-              Proactive Operations Intelligence:{' '}
+              Priority Alerts:{' '}
               {p1Tickets.length > 0 && `${p1Tickets.length} P1 Critical Case(s) • `}
               {overdueTickets.length > 0 &&
                 `${overdueTickets.length} Overdue Ticket(s) past SLA • `}

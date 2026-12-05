@@ -1,18 +1,12 @@
 import { createServerClient } from '@supabase/ssr'
-import {
-  createClient as createAdminClient,
-  type EmailOtpType,
-} from '@supabase/supabase-js'
+import { type EmailOtpType } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
-
-function getAdminClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  return createAdminClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
-}
+import {
+  getAdminDb,
+  hasCompletedSellerOnboarding,
+  isAdminProfile,
+  sanitizeRedirectPath,
+} from '@/lib/supabase/admin'
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url)
@@ -67,7 +61,7 @@ export async function GET(request: NextRequest) {
   }
 
   const user = data.user
-  const adminDb = getAdminClient()
+  const adminDb = getAdminDb()
 
   const { data: existingProfile } = await adminDb
     .from('profiles')
@@ -103,15 +97,9 @@ export async function GET(request: NextRequest) {
     )
   }
 
-  const hasCompletedSellerOnboarding =
-    existingProfile?.verification_state === 'verified' ||
-    existingProfile?.verification_state === 'under_review' ||
-    existingProfile?.verification_state === 'action_required' ||
-    existingProfile?.tech_trust_status === 'verified' ||
-    existingProfile?.tech_trust_status === 'pending'
-
-  const isAdmin =
-    existingProfile?.role === 'admin' || existingProfile?.is_admin === true
+  const onboarded = hasCompletedSellerOnboarding(existingProfile)
+  const isAdmin = isAdminProfile(existingProfile)
+  const safeNext = nextParam ? sanitizeRedirectPath(nextParam, '') : ''
 
   let targetPath = '/feed'
 
@@ -119,14 +107,12 @@ export async function GET(request: NextRequest) {
     targetPath = '/reset-password'
   } else if (type === 'email_change') {
     targetPath = '/settings'
-  } else if (nextParam && nextParam.startsWith('/')) {
-    targetPath = nextParam
+  } else if (safeNext) {
+    targetPath = safeNext
   } else if (isAdmin) {
     targetPath = '/admin'
   } else if (isSellerIntent) {
-    targetPath = hasCompletedSellerOnboarding
-      ? '/seller/dashboard'
-      : '/seller/onboarding'
+    targetPath = onboarded ? '/seller/dashboard' : '/seller/onboarding'
   }
 
   const response = NextResponse.redirect(`${origin}${targetPath}`)

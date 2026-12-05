@@ -34,6 +34,9 @@ export async function updateSellerListingAction(formData: FormData) {
   const storage = ((formData.get('storage') as string) || '').trim()
   const ram = ((formData.get('ram') as string) || '').trim()
   const processor = ((formData.get('processor') as string) || '').trim()
+  const gpu = ((formData.get('gpu') as string) || '').trim()
+  const display = ((formData.get('display') as string) || '').trim()
+  const warranty = ((formData.get('warranty') as string) || '').trim()
   const batteryHealth = ((formData.get('batteryHealth') as string) || '').trim()
 
   if (!productId || !title || price <= 0) {
@@ -57,6 +60,9 @@ export async function updateSellerListingAction(formData: FormData) {
   if (storage) updatedSpecs.storage = storage
   if (ram) updatedSpecs.ram = ram
   if (processor) updatedSpecs.processor = processor
+  if (gpu) updatedSpecs.gpu = gpu
+  if (display) updatedSpecs.display = display
+  if (warranty) updatedSpecs.warranty = warranty
   if (batteryHealth) updatedSpecs.battery_health = batteryHealth
   if (serialOrImei) {
     updatedSpecs.serial_number = serialOrImei

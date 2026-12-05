@@ -1,11 +1,11 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
-import { createClient as createAdminClient } from '@supabase/supabase-js'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { EarlyPayoutModal } from '@/app/seller/payouts/EarlyPayoutModal'
 import { DispatchModal } from './DispatchModal'
+import { respondToBuyingRequestAction } from '@/app/seller/proActions'
 import {
   Package,
   Truck,
@@ -79,6 +79,9 @@ export default async function SellerOrdersPage({
   const pendingDispatchCount = allOrders.filter(
     (o) =>
       o.delivery_status !== 'verified' &&
+      o.delivery_status !== 'dispatched' &&
+      o.delivery_status !== 'in_transit' &&
+      o.delivery_status !== 'arrived' &&
       o.order_status !== 'cancelled' &&
       o.order_status !== 'refunded'
   ).length
@@ -89,13 +92,20 @@ export default async function SellerOrdersPage({
 
   const filteredOrders = allOrders.filter((o) => {
     if (activeTab === 'to_dispatch') {
-      return o.delivery_status === 'not_delivered' || o.order_status === 'paid'
+      return (
+        o.delivery_status !== 'verified' &&
+        o.delivery_status !== 'dispatched' &&
+        o.delivery_status !== 'in_transit' &&
+        o.delivery_status !== 'arrived' &&
+        o.order_status !== 'cancelled' &&
+        o.order_status !== 'refunded'
+      )
     }
     if (activeTab === 'in_protection') {
       return (
         o.delivery_status === 'verified' &&
         o.order_status !== 'completed' &&
-        o.dispute_status === 'none'
+        (!o.dispute_status || o.dispute_status === 'none')
       )
     }
     if (activeTab === 'disputes') {
@@ -108,7 +118,7 @@ export default async function SellerOrdersPage({
   })
 
   return (
-    <div className="max-w-6xl mx-auto p-3 sm:p-6 lg:p-8 space-y-6 text-slate-900 dark:text-slate-100">
+    <div className="space-y-6 text-slate-900 dark:text-slate-100">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs">
         <div>
@@ -146,17 +156,16 @@ export default async function SellerOrdersPage({
           { id: 'completed', label: 'Completed' },
           { id: 'inquiries', label: `Offline Requests (${allInquiries.length})` },
         ].map((tab) => (
-          <Link key={tab.id} href={`/seller/orders?tab=${tab.id}`}>
-            <button
-              type="button"
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 transition-all cursor-pointer ${
-                activeTab === tab.id
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-              }`}
-            >
-              {tab.label}
-            </button>
+          <Link
+            key={tab.id}
+            href={`/seller/orders?tab=${tab.id}`}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 transition-all ${
+              activeTab === tab.id
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            {tab.label}
           </Link>
         ))}
       </div>
@@ -182,7 +191,7 @@ export default async function SellerOrdersPage({
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-4">
                   <div className="space-y-1">
                     <h3 className="font-bold text-sm">{req.products?.title || 'Gadget'}</h3>
                     <p className="text-xs font-black text-blue-600 dark:text-blue-400">
@@ -192,9 +201,50 @@ export default async function SellerOrdersPage({
                       Buyer: {req.profiles?.full_name || 'Buyer'} • Area: {req.delivery_area || 'Abuja'}
                     </p>
                   </div>
-                  <Badge className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                    {req.delivery_method}
-                  </Badge>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                      {req.delivery_method}
+                    </Badge>
+                    {(!req.status || req.status === 'pending') && (
+                      <>
+                        <form
+                          action={async () => {
+                            'use server'
+                            await respondToBuyingRequestAction({
+                              requestId: req.id,
+                              decision: 'accepted',
+                            })
+                          }}
+                        >
+                          <Button
+                            type="submit"
+                            size="xs"
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs rounded-lg h-8 px-3 cursor-pointer"
+                          >
+                            Accept Offer
+                          </Button>
+                        </form>
+                        <form
+                          action={async () => {
+                            'use server'
+                            await respondToBuyingRequestAction({
+                              requestId: req.id,
+                              decision: 'declined',
+                            })
+                          }}
+                        >
+                          <Button
+                            type="submit"
+                            size="xs"
+                            variant="outline"
+                            className="border-red-300 text-red-600 text-xs rounded-lg h-8 px-3 cursor-pointer"
+                          >
+                            Decline
+                          </Button>
+                        </form>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
             ))

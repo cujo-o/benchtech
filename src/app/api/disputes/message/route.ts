@@ -1,23 +1,20 @@
 import { NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
-import { createClient as createAdminClient } from '@supabase/supabase-js'
-
-function getAdminClient() {
-  return createAdminClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    { auth: { persistSession: false, autoRefreshToken: false } }
-  )
-}
+import { getAdminDb, isAdminProfile } from '@/lib/supabase/admin'
 
 export async function POST(request: Request) {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
 
     if (!user) {
-      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized' },
+        { status: 401 }
+      )
     }
 
     let disputeId: string | null = null
@@ -35,46 +32,66 @@ export async function POST(request: Request) {
     }
 
     if (!disputeId || !message?.trim()) {
-      return NextResponse.json({ success: false, error: 'Dispute ID and message are required' }, { status: 400 })
+      return NextResponse.json(
+        { success: false, error: 'Dispute ID and message are required' },
+        { status: 400 }
+      )
     }
 
-    const adminClient = getAdminClient()
+    const adminClient = getAdminDb()
 
-    // Verify user is buyer, seller, or admin on this dispute
     const { data: dispute } = await adminClient
       .from('disputes')
-      .select('id, buyer_id, seller_id')
+      .select('id, buyer_id, seller_id, status')
       .eq('id', disputeId)
-      .single()
+      .maybeSingle()
 
     if (!dispute) {
-      return NextResponse.json({ success: false, error: 'Dispute case not found' }, { status: 404 })
+      return NextResponse.json(
+        { success: false, error: 'Dispute case not found' },
+        { status: 404 }
+      )
+    }
+
+    if (dispute.status === 'resolved' || dispute.status === 'closed') {
+      return NextResponse.json(
+        { success: false, error: 'This dispute case is already closed.' },
+        { status: 400 }
+      )
     }
 
     const { data: profile } = await adminClient
       .from('profiles')
-      .select('role, is_admin')
+      .select('role, roles, is_admin')
       .eq('id', user.id)
-      .single()
+      .maybeSingle()
 
-    const isAdmin = profile?.role === 'admin' || profile?.is_admin === true
-    if (dispute.buyer_id !== user.id && dispute.seller_id !== user.id && !isAdmin) {
-      return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 })
+    const isAdmin = isAdminProfile(profile)
+    if (
+      dispute.buyer_id !== user.id &&
+      dispute.seller_id !== user.id &&
+      !isAdmin
+    ) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden' },
+        { status: 403 }
+      )
     }
 
-    // Insert message into thread
     const { error: msgError } = await adminClient.from('dispute_messages').insert({
       dispute_id: disputeId,
       sender_id: user.id,
-      message: message.trim(),
+      message: message.trim().slice(0, 2000),
     })
 
     if (msgError) {
-      return NextResponse.json({ success: false, error: msgError.message }, { status: 500 })
+      return NextResponse.json(
+        { success: false, error: msgError.message },
+        { status: 500 }
+      )
     }
 
-    // Advance dispute state to under_review if seller responded
-    if (dispute.seller_id === user.id) {
+    if (dispute.seller_id === user.id && dispute.status !== 'under_review') {
       await adminClient
         .from('disputes')
         .update({ status: 'under_review', updated_at: new Date().toISOString() })
@@ -83,13 +100,21 @@ export async function POST(request: Request) {
 
     revalidatePath(`/disputes/${disputeId}`)
 
-    // If submitted via standard form action, redirect back to dispute screen
     if (!contentType.includes('application/json')) {
-      return NextResponse.redirect(new URL(`/disputes/${disputeId}`, request.url), 303)
+      return NextResponse.redirect(
+        new URL(`/disputes/${disputeId}`, request.url),
+        303
+      )
     }
 
     return NextResponse.json({ success: true })
-  } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 })
+  } catch (err: unknown) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: err instanceof Error ? err.message : 'Failed to post message.',
+      },
+      { status: 500 }
+    )
   }
 }

@@ -2,22 +2,23 @@
 
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
-import { createClient as createAdminClient } from '@supabase/supabase-js'
+import { getAdminDb } from '@/lib/supabase/admin'
+import { getPlatformPolicyConfig } from '@/lib/platformSettings'
 import { NIGERIAN_BANKS } from '@/lib/verification/provider'
-
-function getAdminDb() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  return createAdminClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
-}
 
 export async function resolveSellerBankNuban(params: {
   bankName: string
   accountNumber: string
 }): Promise<{ resolvedName?: string; error?: string }> {
+  const supabase = await createClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+
+  if (!user) {
+    return { error: 'Authentication required.' }
+  }
+
   const cleanAccount = (params.accountNumber || '').replace(/\D/g, '')
   if (cleanAccount.length !== 10) {
     return { error: 'Account number must be 10 digits.' }
@@ -155,11 +156,13 @@ export async function requestPayout(params: { amount: number }) {
     return { success: false, error: 'Please sign in to withdraw funds.' }
   }
 
+  const policy = await getPlatformPolicyConfig()
+  const minWithdrawal = policy.minWithdrawalAmount || 2000
   const amount = Math.round(Number(params.amount || 0))
-  if (amount < 2000) {
+  if (amount < minWithdrawal) {
     return {
       success: false,
-      error: 'Minimum withdrawal amount is ₦2,000.',
+      error: `Minimum withdrawal amount is ₦${minWithdrawal.toLocaleString()}.`,
     }
   }
 
@@ -189,16 +192,25 @@ export async function requestPayout(params: { amount: number }) {
   const withdrawalRef = `WD-${Date.now().toString().slice(-8)}`
   const now = new Date().toISOString()
 
-  const { error: updateErr } = await adminDb
+  // Atomic conditional guard prevents concurrent double-withdrawals
+  const { data: updatedProf, error: updateErr } = await adminDb
     .from('profiles')
     .update({
       available_payout: remainingBalance,
       updated_at: now,
     })
     .eq('id', user.id)
+    .gte('available_payout', amount)
+    .select('available_payout')
+    .maybeSingle()
 
-  if (updateErr) {
-    return { success: false, error: updateErr.message }
+  if (updateErr || !updatedProf) {
+    return {
+      success: false,
+      error:
+        updateErr?.message ||
+        'Balance changed while processing your request. Please refresh and try again.',
+    }
   }
 
   // Record in financial_ledger (if table exists)

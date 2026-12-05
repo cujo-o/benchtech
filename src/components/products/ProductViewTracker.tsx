@@ -1,13 +1,12 @@
 'use client'
 
 import { useEffect } from 'react'
-import { createBrowserClient } from '@supabase/ssr'
+import { createClient } from '@/lib/supabase/client'
 
 export function ProductViewTracker({ productId }: { productId: string }) {
   useEffect(() => {
     if (!productId) return
 
-    // 1. Send Attribution & Ad Telemetry Beacon
     fetch('/api/ads/event', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -15,28 +14,23 @@ export function ProductViewTracker({ productId }: { productId: string }) {
       keepalive: true,
     }).catch(() => {})
 
-    // 2. Record in Local Storage for Recently Viewed page
     try {
       const rawHistory = localStorage.getItem('benchtech_recently_viewed')
       let history: string[] = rawHistory ? JSON.parse(rawHistory) : []
-      history = [productId, ...history.filter((id) => id !== productId)].slice(0, 30)
+      history = [productId, ...history.filter((id) => id !== productId)].slice(
+        0,
+        30
+      )
       localStorage.setItem('benchtech_recently_viewed', JSON.stringify(history))
       window.dispatchEvent(new Event('recentlyViewedUpdated'))
-    } catch {
-      // Ignore storage restrictions / private browsing mode
-    }
+    } catch {}
 
-    // 3. Increment Global Views Counter in Database (Session-debounced)
     try {
       const sessionKey = `viewed_product_${productId}`
       if (sessionStorage.getItem(sessionKey)) return
       sessionStorage.setItem(sessionKey, 'true')
 
-      const supabase = createBrowserClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-      )
-
+      const supabase = createClient()
       supabase
         .rpc('increment_product_views', { p_id: productId })
         .then(({ error }) => {
@@ -44,9 +38,7 @@ export function ProductViewTracker({ productId }: { productId: string }) {
             console.error('Failed to log product view:', error.message)
           }
         })
-    } catch {
-      // Ignore sessionStorage restrictions
-    }
+    } catch {}
   }, [productId])
 
   return null

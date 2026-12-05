@@ -80,7 +80,7 @@ export async function POST(request: Request) {
     // 2. If user mentioned a specific Order ID/Ref, run the ownership-checked tool
     let specificOrderLookupResult: any = null
     const orderRefMatch = latestUserMessage.match(
-      /\b(ORD-[A-Z0-9-]+|TKT-[0-9]+|[0-9a-f]{8})\b/i
+      /\b(SB[0-9]{8}-[0-9]{4}|ORD-[A-Z0-9-]+|TKT-[0-9]+|[0-9a-f]{8})\b/i
     )
     if (orderRefMatch) {
       specificOrderLookupResult = await getOrderStatusTool(orderRefMatch[1])

@@ -1,21 +1,33 @@
-import { createClient as createAdminClient } from '@supabase/supabase-js'
+import { redirect } from 'next/navigation'
+import { createClient } from '@/lib/supabase/server'
+import { getAdminDb, isAdminProfile } from '@/lib/supabase/admin'
 import { AdminSidebar } from '@/components/admin/AdminSidebar'
-
-function getAdminClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  return createAdminClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
-}
 
 export default async function AdminLayout({
   children,
 }: {
   children: React.ReactNode
 }) {
-  const adminDb = getAdminClient()
+  const supabase = await createClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+
+  if (!user) {
+    redirect('/login?next=/admin')
+  }
+
+  const adminDb = getAdminDb()
+
+  const { data: viewerProfile } = await adminDb
+    .from('profiles')
+    .select('role, roles, is_admin')
+    .eq('id', user.id)
+    .maybeSingle()
+
+  if (!isAdminProfile(viewerProfile)) {
+    redirect('/feed')
+  }
 
   const [
     verificationsRes,
@@ -36,7 +48,7 @@ export default async function AdminLayout({
     adminDb
       .from('disputes')
       .select('id', { count: 'exact', head: true })
-      .eq('status', 'open'),
+      .in('status', ['open', 'opened', 'under_review', 'escalated']),
     adminDb
       .from('audit_events')
       .select('id', { count: 'exact', head: true })
@@ -58,7 +70,7 @@ export default async function AdminLayout({
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col lg:flex-row">
+    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col lg:flex-row">
       <AdminSidebar counts={counts} />
       <div className="flex-1 min-w-0 flex flex-col">
         <main className="flex-1 p-3 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto">

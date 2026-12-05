@@ -92,7 +92,7 @@ export async function getOrderStatusTool(orderQuery: string) {
 
   const adminDb = getAdminDb()
 
-  // Search by id prefix, order_number, or payment_reference
+  // Search directly within the authenticated user's own orders (never a global 100-row cap)
   const { data: candidates } = await adminDb
     .from('orders')
     .select(
@@ -102,8 +102,9 @@ export async function getOrderStatusTool(orderQuery: string) {
       seller:profiles!orders_seller_id_fkey(business_name, full_name, district)
     `
     )
+    .or(`buyer_id.eq.${user.id},seller_id.eq.${user.id}`)
     .order('created_at', { ascending: false })
-    .limit(100)
+    .limit(200)
 
   const matchedOrder = (candidates || []).find((o: any) => {
     const idMatch = o.id?.toLowerCase().startsWith(cleanRef.toLowerCase())
@@ -186,7 +187,11 @@ export async function getOrderStatusTool(orderQuery: string) {
    2. TOOL: get_product_details (Live Catalog Lookup without Restricted Data)
    ========================================================================= */
 export async function getProductDetailsTool(searchQuery: string) {
-  const clean = (searchQuery || '').trim()
+  const clean = (searchQuery || '')
+    .replace(/[%_,().*'"\\;]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60)
   if (!clean) return { ok: false, products: [] }
 
   const adminDb = getAdminDb()
@@ -614,6 +619,26 @@ export async function adminUpdateSupportTicketAction(input: {
   if (!user) return { ok: false, error: 'Unauthorized' }
 
   const adminDb = getAdminDb()
+  const { data: callerProfile } = await adminDb
+    .from('profiles')
+    .select('role, roles, is_admin')
+    .eq('id', user.id)
+    .maybeSingle()
+
+  const callerRoles: string[] = Array.isArray(callerProfile?.roles)
+    ? callerProfile.roles
+    : callerProfile?.role
+    ? [callerProfile.role]
+    : []
+  const isStaff =
+    callerProfile?.is_admin === true ||
+    callerProfile?.role === 'admin' ||
+    callerRoles.includes('admin')
+
+  if (!isStaff) {
+    return { ok: false, error: 'Forbidden: Staff privileges required.' }
+  }
+
   const now = new Date().toISOString()
 
   await adminDb
@@ -666,9 +691,23 @@ export async function adminAddTicketMessageAction(input: {
   const adminDb = getAdminDb()
   const { data: adminProfile } = await adminDb
     .from('profiles')
-    .select('full_name, business_name')
+    .select('full_name, business_name, role, roles, is_admin')
     .eq('id', user.id)
     .maybeSingle()
+
+  const staffRoles: string[] = Array.isArray(adminProfile?.roles)
+    ? adminProfile.roles
+    : adminProfile?.role
+    ? [adminProfile.role]
+    : []
+  const isStaff =
+    adminProfile?.is_admin === true ||
+    adminProfile?.role === 'admin' ||
+    staffRoles.includes('admin')
+
+  if (!isStaff) {
+    return { ok: false, error: 'Forbidden: Staff privileges required.' }
+  }
 
   const staffName =
     adminProfile?.full_name || adminProfile?.business_name || 'BenchTech Support'

@@ -21,66 +21,61 @@ export default async function SellerAnalyticsPage() {
 
   if (!user) redirect('/login?next=/seller/analytics')
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', user.id)
-    .single()
-
-  // 1. Fetch seller's actual products (using select('*') prevents column name aborts)
-  const { data: products, error: productsError } = await supabase
-    .from('products')
-    .select('*')
-    .eq('seller_id', user.id)
-    .order('created_at', { ascending: false })
-
-  if (productsError) {
-    console.error('Products fetch error in analytics:', productsError)
-  }
-
-  // 2. Fetch seller's actual orders
-  const { data: orders, error: ordersError } = await supabase
-    .from('orders')
-    .select('*')
-    .eq('seller_id', user.id)
-    .order('created_at', { ascending: true })
-
-  if (ordersError) {
-    console.error('Orders fetch error in analytics:', ordersError)
-  }
+  const [{ data: profile }, { data: products }, { data: orders }] =
+    await Promise.all([
+      supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
+      supabase
+        .from('products')
+        .select('*')
+        .eq('seller_id', user.id)
+        .order('created_at', { ascending: false })
+        .limit(200),
+      supabase
+        .from('orders')
+        .select('*')
+        .eq('seller_id', user.id)
+        .neq('order_status', 'cancelled')
+        .neq('order_status', 'refunded')
+        .order('created_at', { ascending: true })
+        .limit(200),
+    ])
 
   const allProducts = products || []
   const allOrders = orders || []
 
   const activeProducts = allProducts.filter((p) => p.status === 'published')
   const soldProducts = allProducts.filter((p) => p.status === 'sold')
-  const pausedProducts = allProducts.filter(
-    (p) => p.status === 'paused' || p.status === 'unavailable'
+  const inactiveProducts = allProducts.filter(
+    (p) =>
+      p.status === 'hidden' ||
+      p.status === 'draft' ||
+      p.status === 'paused' ||
+      p.status === 'unavailable'
   )
 
   const portfolioValue = activeProducts.reduce(
-    (acc, curr) => acc + (Number(curr.price) || 0),
+    (acc, curr) =>
+      acc +
+      (Number(curr.price) || 0) * Math.max(1, Number(curr.stock_quantity ?? 1)),
     0
   )
   const totalRevenue = allOrders.reduce(
-    (acc, curr) => acc + (Number(curr.total_amount) || 0),
+    (acc, curr) => acc + (Number(curr.total_amount || curr.amount) || 0),
     0
   )
   const totalOrdersCount = allOrders.length
   const totalViews = allProducts.reduce(
-    (acc, curr) => acc + (Number(curr.views) || 0),
+    (acc, curr) => acc + (Number(curr.views_count ?? curr.views) || 0),
     0
   )
   const conversionRate =
     totalViews > 0
       ? ((totalOrdersCount / totalViews) * 100).toFixed(1)
-      : totalOrdersCount > 0
-      ? '100'
       : '0.0'
 
   const categoryCounts: Record<string, number> = {}
   activeProducts.forEach((p) => {
-    const cat = p.category || 'Other Technology'
+    const cat = p.category || 'Other Hardware'
     categoryCounts[cat] = (categoryCounts[cat] || 0) + 1
   })
 
@@ -93,177 +88,215 @@ export default async function SellerAnalyticsPage() {
       featureTitle="Store Analytics & Intelligence"
       featureDescription="Gain real-time visibility into product view velocity, visitor conversion rates, and revenue trends across Abuja."
     >
-      <div className="space-y-6 sm:space-y-8 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-5 sm:p-6 rounded-3xl border border-slate-200/80 shadow-2xs">
+      <div className="space-y-6">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs">
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-                Advanced Store Analytics
+              <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+                Store Analytics
               </h1>
-              <Badge className="bg-purple-100 text-purple-800 text-[10px] font-black uppercase">
-                Pro Intelligence
+              <Badge className="bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-300 text-[10px] font-black uppercase">
+                Pro Suite
               </Badge>
             </div>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              Real-time performance metrics, verified sales ledger, and inventory valuations in Abuja.
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+              Live performance metrics, verified non-refunded sales, and inventory valuations.
             </p>
           </div>
 
           <Badge
             variant="outline"
-            className="text-xs font-bold gap-1.5 py-1.5 px-3 border-slate-200 bg-white"
+            className="text-xs font-bold gap-1.5 py-1.5 px-3 border-slate-200 dark:border-slate-700"
           >
             <Calendar className="w-3.5 h-3.5 text-slate-400" /> Live Data
           </Badge>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <Card className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-1">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <Card className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-2xs space-y-1">
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
               Active Inventory
             </span>
-            <p className="text-2xl font-black text-slate-900">{activeProducts.length}</p>
-            <p className="text-[10px] text-slate-400">{allProducts.length} total registered listings</p>
+            <p className="text-2xl font-black text-slate-900 dark:text-white">
+              {activeProducts.length}
+            </p>
+            <p className="text-[10px] text-slate-400">
+              {allProducts.length} total registered listings
+            </p>
           </Card>
 
-          <Card className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-1">
+          <Card className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-2xs space-y-1">
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
               Portfolio Stock Value
             </span>
-            <p className="text-2xl font-black text-slate-900">
+            <p className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
               ₦{portfolioValue.toLocaleString()}
             </p>
-            <p className="text-[10px] text-emerald-600 font-semibold">Live listed retail value</p>
+            <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">
+              Live listed retail value
+            </p>
           </Card>
 
-          <Card className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-1">
+          <Card className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-2xs space-y-1">
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-              Gross Sold Value
+              Verified Sales Value
             </span>
-            <p className="text-2xl font-black text-slate-900">
+            <p className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
               ₦{totalRevenue.toLocaleString()}
             </p>
-            <p className="text-[10px] text-slate-400">{soldProducts.length} items marked sold</p>
+            <p className="text-[10px] text-slate-400">
+              {totalOrdersCount} valid orders • {soldProducts.length} marked sold
+            </p>
           </Card>
 
-          <Card className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-1">
+          <Card className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-2xs space-y-1">
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-              Paused / Inactive
+              Hidden / Draft
             </span>
-            <p className="text-2xl font-black text-slate-900">{pausedProducts.length}</p>
-            <p className="text-[10px] text-slate-400">Temporarily unlisted devices</p>
+            <p className="text-2xl font-black text-slate-900 dark:text-white">
+              {inactiveProducts.length}
+            </p>
+            <p className="text-[10px] text-slate-400">Not visible in catalog</p>
           </Card>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <Card className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-1">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <Card className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-2xs space-y-1">
             <span className="text-xs text-slate-400 font-bold">Total Revenue</span>
-            <p className="text-xl sm:text-2xl font-black text-slate-900 mt-1">
+            <p className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-1">
               ₦{totalRevenue.toLocaleString()}
             </p>
-            <span className="text-[10px] font-bold text-slate-400">From completed orders</span>
+            <span className="text-[10px] font-bold text-slate-400">Active &amp; settled orders</span>
           </Card>
 
-          <Card className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-1">
+          <Card className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-2xs space-y-1">
             <span className="text-xs text-slate-400 font-bold">Orders Received</span>
-            <p className="text-xl sm:text-2xl font-black text-slate-900 mt-1">
+            <p className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-1">
               {totalOrdersCount}
             </p>
             <span className="text-[10px] font-bold text-slate-400">Verified purchases</span>
           </Card>
 
-          <Card className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-1">
-            <span className="text-xs text-slate-400 font-bold">Product Impressions</span>
-            <p className="text-xl sm:text-2xl font-black text-slate-900 mt-1">
-              {totalViews}
+          <Card className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-2xs space-y-1">
+            <span className="text-xs text-slate-400 font-bold">Product Views</span>
+            <p className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-1">
+              {totalViews.toLocaleString()}
             </p>
-            <span className="text-[10px] font-bold text-slate-400">Buyer clicks &amp; views</span>
+            <span className="text-[10px] font-bold text-slate-400">Buyer catalog visits</span>
           </Card>
 
-          <Card className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-1">
+          <Card className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-2xs space-y-1">
             <span className="text-xs text-slate-400 font-bold">Conversion Rate</span>
-            <p className="text-xl sm:text-2xl font-black text-slate-900 mt-1">
+            <p className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-1">
               {conversionRate}%
             </p>
             <span className="text-[10px] font-bold text-slate-400">Orders per view</span>
           </Card>
         </div>
 
-        <Card className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-2xs space-y-6">
+        {/* Touch-friendly Revenue Activity Chart (Always displays compact value labels for Android) */}
+        <Card className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-2xs space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-black text-slate-900">Revenue &amp; Order Activity</h3>
-              <p className="text-xs text-slate-400">Transaction history across your store lifecycle</p>
+              <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                Recent Order Revenue Activity
+              </h3>
+              <p className="text-xs text-slate-400">
+                Latest {recentOrders.length} valid order values
+              </p>
             </div>
-            <div className="flex items-center gap-4 text-xs font-bold">
-              <span className="flex items-center gap-1.5 text-blue-600">
-                <span className="w-2.5 h-2.5 rounded-full bg-blue-600" /> Revenue (₦)
-              </span>
-            </div>
+            <span className="flex items-center gap-1.5 text-xs font-bold text-blue-600 dark:text-blue-400">
+              <span className="w-2.5 h-2.5 rounded-full bg-blue-600" /> Revenue (₦)
+            </span>
           </div>
 
           {hasSales ? (
-            <div className="h-60 w-full flex items-end gap-2 pt-6 border-b border-slate-100 pb-2">
-              {recentOrders.map((o, idx) => {
-                const amount = Number(o.total_amount) || 0
-                const maxAmount = Math.max(...recentOrders.map((ro) => Number(ro.total_amount) || 1))
-                const heightPct = Math.max(Math.round((amount / maxAmount) * 100), 10)
+            <div className="overflow-x-auto">
+              <div className="h-60 min-w-[360px] flex items-end gap-2 pt-8 border-b border-slate-100 dark:border-slate-800 pb-2">
+                {recentOrders.map((o, idx) => {
+                  const amount = Number(o.total_amount || o.amount) || 0
+                  const maxAmount = Math.max(
+                    ...recentOrders.map(
+                      (ro) => Number(ro.total_amount || ro.amount) || 1
+                    )
+                  )
+                  const heightPct = Math.max(
+                    Math.round((amount / maxAmount) * 100),
+                    12
+                  )
 
-                return (
-                  <div key={o.id || idx} className="flex-1 flex flex-col items-center gap-1 group relative">
-                    <div className="hidden group-hover:block absolute -top-8 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded-md whitespace-nowrap z-10">
-                      ₦{amount.toLocaleString()}
-                    </div>
+                  return (
                     <div
-                      className="w-full bg-blue-600 hover:bg-blue-700 transition rounded-t-md"
-                      style={{ height: `${heightPct}%` }}
-                    />
-                    <span className="text-[9px] text-slate-400 truncate w-full text-center">
-                      #{o.id.slice(0, 4)}
-                    </span>
-                  </div>
-                )
-              })}
+                      key={o.id || idx}
+                      className="flex-1 flex flex-col items-center gap-1 h-full justify-end"
+                    >
+                      <span className="text-[9px] font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                        ₦{Math.round(amount / 1000)}k
+                      </span>
+                      <div
+                        className="w-full max-w-[44px] bg-blue-600 hover:bg-blue-700 transition rounded-t-lg"
+                        style={{ height: `${heightPct}%` }}
+                      />
+                      <span className="text-[9px] text-slate-400 truncate w-full text-center font-mono">
+                        #{(o.order_number || o.id).slice(-4)}
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
             </div>
           ) : (
-            <div className="py-16 text-center bg-slate-50/50 rounded-2xl border border-dashed border-slate-200 space-y-2">
-              <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-                <TrendingUp className="w-5 h-5" />
-              </div>
-              <h4 className="text-xs font-bold text-slate-800">No sales transactions recorded yet</h4>
-              <p className="text-[11px] text-slate-400 max-w-sm mx-auto">
-                As Abuja buyers place orders and complete Banex/Wuse pickups, your daily sales graph will plot automatically here.
-              </p>
+            <div className="py-12 text-center bg-slate-50 dark:bg-slate-800/40 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 space-y-2">
+              <TrendingUp className="w-6 h-6 text-slate-400 mx-auto" />
+              <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                No sales transactions recorded yet
+              </h4>
             </div>
           )}
         </Card>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <Card className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-2xs space-y-4">
+          <Card className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-2xs space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-black text-slate-900">Your Catalogue Performance</h3>
-                <p className="text-xs text-slate-400">Actual views and retail pricing for your items</p>
+                <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                  Catalogue Performance
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Actual views and retail pricing
+                </p>
               </div>
-              <Link href="/seller/listings" className="text-xs font-bold text-blue-600 hover:underline">
+              <Link
+                href="/seller/listings"
+                className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline"
+              >
                 Manage Listings
               </Link>
             </div>
 
             {allProducts.length > 0 ? (
-              <div className="divide-y divide-slate-100">
-                {allProducts.map((p) => (
-                  <div key={p.id} className="py-3 flex items-center justify-between gap-3">
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {allProducts.slice(0, 12).map((p) => (
+                  <div
+                    key={p.id}
+                    className="py-3 flex items-center justify-between gap-3"
+                  >
                     <div className="space-y-0.5 min-w-0">
-                      <p className="text-xs font-bold text-slate-900 truncate">{p.title}</p>
+                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        {p.title}
+                      </p>
                       <p className="text-[11px] text-slate-400 capitalize">
-                        {p.category || 'Hardware'} • {p.condition?.replace('_', ' ') || 'Good'}
+                        {p.category || 'Hardware'} •{' '}
+                        {p.condition?.replace(/_/g, ' ') || 'Used'}
                       </p>
                     </div>
                     <div className="text-right shrink-0">
-                      <p className="text-xs font-black text-slate-900">₦{Number(p.price).toLocaleString()}</p>
-                      <span className="text-[10px] font-bold text-blue-600 flex items-center justify-end gap-1">
-                        <Eye className="w-3 h-3" /> {p.views || 0} views
+                      <p className="text-xs font-black text-slate-900 dark:text-white">
+                        ₦{Number(p.price).toLocaleString()}
+                      </p>
+                      <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 flex items-center justify-end gap-1">
+                        <Eye className="w-3 h-3" />{' '}
+                        {Number(p.views_count ?? p.views) || 0} views
                       </span>
                     </div>
                   </div>
@@ -271,31 +304,39 @@ export default async function SellerAnalyticsPage() {
               </div>
             ) : (
               <div className="py-12 text-center text-xs text-slate-400 space-y-2">
-                <Package className="w-8 h-8 text-slate-300 mx-auto" />
-                <p>You have not published any technology listings yet.</p>
+                <Package className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto" />
+                <p>No technology listings published yet.</p>
               </div>
             )}
           </Card>
 
-          <Card className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-2xs space-y-4">
+          <Card className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-2xs space-y-4">
             <div>
-              <h3 className="text-sm font-black text-slate-900">Stock Category Breakdown</h3>
-              <p className="text-xs text-slate-400">Distribution of your active inventory</p>
+              <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                Stock Category Breakdown
+              </h3>
+              <p className="text-xs text-slate-400">
+                Distribution of your published inventory
+              </p>
             </div>
 
             {Object.keys(categoryCounts).length > 0 ? (
               <div className="space-y-3.5 pt-1">
                 {Object.entries(categoryCounts).map(([cat, count]) => {
-                  const pct = Math.round((count / (activeProducts.length || 1)) * 100)
+                  const pct = Math.round(
+                    (count / (activeProducts.length || 1)) * 100
+                  )
                   return (
                     <div key={cat} className="space-y-1.5">
-                      <div className="flex justify-between text-xs font-bold text-slate-700">
+                      <div className="flex justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
                         <span className="capitalize">{cat}</span>
-                        <span>{count} items ({pct}%)</span>
+                        <span>
+                          {count} items ({pct}%)
+                        </span>
                       </div>
-                      <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                      <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-2 overflow-hidden">
                         <div
-                          className="bg-blue-600 h-full rounded-full transition-all duration-500"
+                          className="bg-blue-600 h-full rounded-full"
                           style={{ width: `${pct}%` }}
                         />
                       </div>
@@ -305,26 +346,26 @@ export default async function SellerAnalyticsPage() {
               </div>
             ) : (
               <div className="py-12 text-center text-xs text-slate-400">
-                No active listings to analyze.
+                No published listings to analyze.
               </div>
             )}
           </Card>
         </div>
 
-        <div className="bg-gradient-to-r from-blue-900 via-indigo-950 to-slate-950 text-white rounded-3xl p-5 shadow-xs flex items-start gap-4">
+        <div className="bg-slate-900 text-white rounded-3xl p-5 shadow-xs flex items-start gap-4 border border-slate-800">
           <div className="w-10 h-10 rounded-2xl bg-white/10 flex items-center justify-center text-amber-400 shrink-0">
-            <Lightbulb className="w-5 h-5 fill-amber-400" />
+            <Lightbulb className="w-5 h-5" />
           </div>
-          <div className="space-y-1 flex-1">
-            <h4 className="text-xs sm:text-sm font-bold text-purple-200 uppercase tracking-wider">
-              Store Performance Note
+          <div className="space-y-1 flex-1 text-xs">
+            <h4 className="font-bold text-blue-300 uppercase tracking-wider">
+              Store Performance Summary
             </h4>
-            <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+            <p className="text-slate-200 leading-relaxed">
               {activeProducts.length === 0
-                ? 'Your store is currently empty. List your available phones, laptops, or electronics to appear in Abuja search queries.'
+                ? 'Your store is currently empty. Add verified listings to start tracking marketplace views and demand.'
                 : totalOrdersCount === 0
-                ? `You have ${activeProducts.length} published gadget(s) in Abuja with a total portfolio value of ₦${portfolioValue.toLocaleString()}. Make sure your pricing matches current Banex Plaza market averages to attract your first buyer enquiry.`
-                : `You have completed ${totalOrdersCount} orders generating ₦${totalRevenue.toLocaleString()} in revenue. Maintain quick response times on enquiries to keep conversion high.`}
+                ? `You have ${activeProducts.length} active listing(s) valued at ₦${portfolioValue.toLocaleString()}. Open the Seller Intelligence Centre to check comparable prices and listing completeness.`
+                : `You have ${totalOrdersCount} active/completed order(s) totaling ₦${totalRevenue.toLocaleString()}. Use the Intelligence Centre to monitor margins and buyer demand.`}
             </p>
           </div>
         </div>

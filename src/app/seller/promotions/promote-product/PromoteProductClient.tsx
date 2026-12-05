@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
   ArrowLeft,
-  Sparkles,
   Package,
   TrendingUp,
   ShieldCheck,
@@ -81,7 +80,7 @@ export function PromoteProductClient({
   }
 
   return (
-    <div className="max-w-6xl mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+    <div className="max-w-6xl mx-auto space-y-6">
       {/* Top Header without the Figma step number */}
       <div className="flex items-center gap-3">
         <Link
@@ -297,16 +296,16 @@ export function PromoteProductClient({
               </select>
             </div>
 
-            {/* Estimated Results */}
-            <div className="p-4 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 rounded-2xl flex items-center justify-between">
+            {/* Placement & Billing Terms */}
+            <div className="p-4 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 rounded-2xl flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <TrendingUp className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <div>
                   <p className="text-xs font-black text-emerald-950 dark:text-emerald-200">
-                    Estimated Results
+                    Pay-When-You-Sell Placement
                   </p>
                   <p className="text-[11px] text-emerald-800 dark:text-emerald-300">
-                    2x – 5x More Views • Top Placement in Gadget Feeds
+                    Sponsored placement in eligible feeds. Charged only when an attributed order completes.
                   </p>
                 </div>
               </div>

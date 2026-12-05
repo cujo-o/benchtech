@@ -12,7 +12,6 @@ import {
   Plus,
   X,
   Package,
-  Sparkles,
   Loader2,
   Wallet,
   AlertCircle,
@@ -101,6 +100,7 @@ export function SponsoredSearchClient({
   const [dailyBudget, setDailyBudget] = useState(minDailyBudget)
   const [duration, setDuration] = useState('30')
   const [submitting, setSubmitting] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
 
   function toggleProduct(p: any) {
     if (selectedProductIds.includes(p.id)) {
@@ -144,23 +144,24 @@ export function SponsoredSearchClient({
   }, [products, selectedProductIds])
 
   async function handleLaunch() {
+    setFormError(null)
     if (!selectedProductIds.length) {
-      alert('Please select at least one product.')
+      setFormError('Please select at least one product.')
       return
     }
 
     if (keywords.length === 0) {
-      alert('Please add at least one search keyword.')
+      setFormError('Please add at least one search keyword.')
       return
     }
 
     if (dailyBudget < minDailyBudget) {
-      alert(`Daily budget must be at least ₦${minDailyBudget.toLocaleString()}`)
+      setFormError(`Daily budget must be at least ₦${minDailyBudget.toLocaleString()}.`)
       return
     }
 
     if (maxCpc < minCpc || maxCpc > maxCpcLimit) {
-      alert(`Maximum CPC must be between ₦${minCpc} and ₦${maxCpcLimit}`)
+      setFormError(`Maximum CPC must be between ₦${minCpc} and ₦${maxCpcLimit}.`)
       return
     }
 
@@ -177,13 +178,13 @@ export function SponsoredSearchClient({
     if (res.success) {
       router.push('/seller/promotions')
     } else {
-      alert(res.error || 'Failed to launch search campaign')
+      setFormError(res.error || 'Failed to launch search campaign.')
       setSubmitting(false)
     }
   }
 
   return (
-    <div className="max-w-6xl mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+    <div className="space-y-6">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -411,7 +412,29 @@ export function SponsoredSearchClient({
                 Suggested: ₦{suggestedCpc} (Range: ₦{minCpc} – ₦{maxCpcLimit})
               </p>
             </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <label className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                Campaign Duration
+              </label>
+              <select
+                value={duration}
+                onChange={(e) => setDuration(e.target.value)}
+                className="w-full h-10 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 text-xs font-bold"
+              >
+                <option value="7">7 Days</option>
+                <option value="14">14 Days</option>
+                <option value="30">30 Days</option>
+                <option value="60">60 Days</option>
+              </select>
+            </div>
           </div>
+
+          {formError && (
+            <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300 font-semibold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{formError}</span>
+            </div>
+          )}
 
           {/* Launch Button */}
           <Button

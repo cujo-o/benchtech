@@ -94,6 +94,11 @@ export default async function ProductDetailPage({
     notFound()
   }
 
+  // Only published listings are publicly visible (owner can preview their own listing)
+  if (product.status !== 'published' && product.seller_id !== user?.id) {
+    notFound()
+  }
+
   const images = parseImagesList(product.images)
   const sellerProfile = Array.isArray(product.profiles)
     ? product.profiles[0]
@@ -187,33 +192,35 @@ export default async function ProductDetailPage({
                       }}
                     />
 
-                    {/* 3 Independent Action Buttons (Isolated containers so hover never bleeds across buttons) */}
-                    <div className="grid grid-cols-3 gap-2.5">
+                    {/* Responsive Action Buttons: stacked/2-col on narrow Android, 3-col on tablet+ */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       <div className="flex [&>*]:w-full">
                         <AddToCartButton product={product} variant="full" />
                       </div>
 
-                      <div className="flex [&>*]:w-full [&>*]:h-9 [&>*]:rounded-xl">
-                        <CompareButton
-                          product={{
-                            id: product.id,
-                            title: product.title,
-                            brand: product.brand || '',
-                            model: product.model || '',
-                            price: Number(product.price || 0),
-                            condition: product.condition || 'used',
-                            category: product.category || 'hardware',
-                            images,
-                            specs: product.specs || {},
-                          }}
-                        />
-                      </div>
+                      <div className="grid grid-cols-2 sm:contents gap-2.5">
+                        <div className="flex [&>*]:w-full [&>*]:h-10 [&>*]:rounded-xl">
+                          <CompareButton
+                            product={{
+                              id: product.id,
+                              title: product.title,
+                              brand: product.brand || '',
+                              model: product.model || '',
+                              price: Number(product.price || 0),
+                              condition: product.condition || 'used',
+                              category: product.category || 'hardware',
+                              images,
+                              specs: product.specs || {},
+                            }}
+                          />
+                        </div>
 
-                      <div className="flex [&>*]:w-full [&>*]:h-9">
-                        <ShareButton
-                          title={product.title}
-                          className="w-full h-9 rounded-xl justify-center"
-                        />
+                        <div className="flex [&>*]:w-full [&>*]:h-10">
+                          <ShareButton
+                            title={product.title}
+                            className="w-full h-10 rounded-xl justify-center"
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>

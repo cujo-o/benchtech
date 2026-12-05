@@ -14,7 +14,7 @@ import {
   ShieldCheck,
   Megaphone,
   Tag,
-  Sparkles,
+  Compass,
   Layers,
   Scale,
   SlidersHorizontal,
@@ -32,6 +32,7 @@ import {
   Store,
   ShieldAlert,
   Settings,
+  Truck,
 } from 'lucide-react'
 
 export function MobileSidebarDrawer({ profile }: { profile: any }) {
@@ -43,15 +44,7 @@ export function MobileSidebarDrawer({ profile }: { profile: any }) {
   const [isShopOpen, setIsShopOpen] = useState(true)
   const [isCompareBuildOpen, setIsCompareBuildOpen] = useState(true)
 
-  const isAccountRoute = [
-    '/orders',
-    '/saved',
-    '/wallet',
-    '/price-alerts',
-    '/recently-viewed',
-    '/settings',
-  ].some((route) => pathname.startsWith(route))
-  const [isAccountOpen, setIsAccountOpen] = useState<boolean>(isAccountRoute || true)
+  const [isAccountOpen, setIsAccountOpen] = useState<boolean>(true)
 
   const updateSavedCount = useCallback(() => {
     try {
@@ -108,12 +101,17 @@ export function MobileSidebarDrawer({ profile }: { profile: any }) {
   const userRoles: string[] = profile?.roles || (profile?.role ? [profile.role] : [])
   const isAdmin =
     profile?.role === 'admin' || profile?.is_admin === true || userRoles.includes('admin')
+  const isDeliverer =
+    profile?.role === 'delivery' ||
+    profile?.is_delivery === true ||
+    userRoles.includes('delivery') ||
+    isAdmin
   const isSeller =
     Boolean(profile?.business_name) ||
     profile?.is_seller === true ||
     userRoles.includes('seller') ||
     isAdmin
-  const sellerHref = isSeller ? '/seller' : '/seller/onboarding'
+  const sellerHref = isSeller ? '/seller/dashboard' : '/seller/onboarding'
 
   const drawerContent = (
     <div className="fixed inset-0 z-[9999] lg:hidden">
@@ -164,6 +162,20 @@ export function MobileSidebarDrawer({ profile }: { profile: any }) {
               </div>
               <ChevronRight className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
             </Link>
+
+            {isDeliverer && (
+              <Link
+                href="/delivery"
+                onClick={() => setIsOpen(false)}
+                className="flex items-center justify-between p-2 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 text-xs font-bold hover:bg-sky-100 dark:hover:bg-sky-900/40 transition"
+              >
+                <div className="flex items-center gap-2">
+                  <Truck className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                  <span>Delivery Hub</span>
+                </div>
+                <ChevronRight className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+              </Link>
+            )}
 
             {isAdmin && (
               <Link
@@ -285,7 +297,7 @@ export function MobileSidebarDrawer({ profile }: { profile: any }) {
               }`}
             >
               <div className="flex items-center gap-3">
-                <Sparkles className="w-4 h-4 text-blue-500 shrink-0" />
+                <Compass className="w-4 h-4 text-blue-500 shrink-0" />
                 <span>Tech Advisor</span>
               </div>
             </Link>

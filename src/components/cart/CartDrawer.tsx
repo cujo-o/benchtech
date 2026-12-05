@@ -168,10 +168,11 @@ export function CartDrawer() {
                       <button
                         type="button"
                         onClick={() => removeItem(item.id)}
-                        className="p-1 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 transition shrink-0 cursor-pointer"
+                        aria-label={`Remove ${item.title} from cart`}
+                        className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 transition shrink-0 cursor-pointer"
                         title="Remove from cart"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
 
@@ -188,11 +189,11 @@ export function CartDrawer() {
                             updateQuantity(item.id, item.quantity - 1)
                           }
                           aria-label="Decrease quantity"
-                          className="w-6 h-6 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                          className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
                         >
-                          <Minus className="w-3 h-3" />
+                          <Minus className="w-3.5 h-3.5" />
                         </button>
-                        <span className="text-xs font-black text-slate-900 dark:text-white min-w-6 text-center">
+                        <span className="text-xs font-black text-slate-900 dark:text-white min-w-7 text-center">
                           {item.quantity}
                         </span>
                         <button
@@ -201,9 +202,9 @@ export function CartDrawer() {
                             updateQuantity(item.id, item.quantity + 1)
                           }
                           aria-label="Increase quantity"
-                          className="w-6 h-6 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                          className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
                         >
-                          <Plus className="w-3 h-3" />
+                          <Plus className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
@@ -216,7 +217,7 @@ export function CartDrawer() {
 
         {/* 3. Drawer Footer */}
         {items.length > 0 && (
-          <div className="p-4 sm:p-5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3.5 shrink-0">
+          <div className="p-4 sm:p-5 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3.5 shrink-0">
             <div className="space-y-1.5 text-xs">
               <div className="flex justify-between text-slate-500 dark:text-slate-400">
                 <span>Total Items</span>

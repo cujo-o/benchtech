@@ -15,31 +15,41 @@ export interface ProductItem {
 
 interface CompareState {
   items: ProductItem[]
+  limitMessage: string | null
   addItem: (product: ProductItem) => void
   removeItem: (id: string) => void
   clearCompare: () => void
+  dismissLimitMessage: () => void
 }
 
 export const useCompareStore = create<CompareState>()(
   persist(
     (set, get) => ({
       items: [],
+      limitMessage: null,
       addItem: (product) => {
         const current = get().items
         if (current.some((i) => i.id === product.id)) return
         if (current.length >= 4) {
-          alert('You can compare a maximum of 4 devices at a time.')
+          set({
+            limitMessage: 'You can compare up to 4 devices at a time.',
+          })
           return
         }
-        set({ items: [...current, product] })
+        set({ items: [...current, product], limitMessage: null })
       },
       removeItem: (id) => {
-        set({ items: get().items.filter((i) => i.id !== id) })
+        set({
+          items: get().items.filter((i) => i.id !== id),
+          limitMessage: null,
+        })
       },
-      clearCompare: () => set({ items: [] }),
+      clearCompare: () => set({ items: [], limitMessage: null }),
+      dismissLimitMessage: () => set({ limitMessage: null }),
     }),
     {
       name: 'techmart-compare-storage',
+      partialize: (state) => ({ items: state.items }),
     }
   )
 )

@@ -16,7 +16,6 @@ import {
   FileText, 
   Trash2, 
   ArrowRight,
-  Sparkles,
   Building2
 } from 'lucide-react'
 

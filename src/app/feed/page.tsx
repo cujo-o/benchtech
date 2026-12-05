@@ -16,7 +16,7 @@ import {
   ArrowRight,
   MapPin,
   Package,
-  Sparkles,
+  Compass,
   Scale,
   Wrench,
   Tag,
@@ -159,7 +159,7 @@ export default async function MarketplaceFeedPage() {
     seenIds.add(feat.id)
     feedItems.push({
       product: feat,
-      isSponsored: true,
+      isSponsored: false,
       sellerId: feat.seller_id,
     })
   }
@@ -256,11 +256,11 @@ export default async function MarketplaceFeedPage() {
               <div className="bg-white dark:bg-[#0b111e] border border-slate-200/90 dark:border-slate-800/90 rounded-2xl p-4 lg:p-5 flex flex-col justify-between space-y-4 shadow-2xs">
                 <div className="space-y-2.5">
                   <div className="w-9 h-9 lg:w-10 lg:h-10 rounded-xl bg-blue-50 dark:bg-blue-950/80 border border-blue-200/60 dark:border-blue-800/60 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-                    <Sparkles className="w-4 h-4 lg:w-5 lg:h-5" />
+                    <Compass className="w-4 h-4 lg:w-5 lg:h-5" />
                   </div>
                   <div>
                     <h2 className="text-xs sm:text-sm lg:text-[15px] font-black text-slate-900 dark:text-white">
-                      Find My Tech
+                      Tech Advisor
                     </h2>
                     <p className="text-[11px] lg:text-[13px] text-slate-500 dark:text-slate-400 leading-relaxed mt-1">
                       Filter devices by budget, workload, and performance specifications.
@@ -382,7 +382,7 @@ export default async function MarketplaceFeedPage() {
                 </Link>
               </div>
 
-              <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 xl:grid-cols-11 gap-2.5 lg:gap-3">
+              <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 2xl:grid-cols-11 gap-2.5 lg:gap-3">
                 {CATEGORIES.map((cat) => {
                   const Icon = cat.icon
                   return (

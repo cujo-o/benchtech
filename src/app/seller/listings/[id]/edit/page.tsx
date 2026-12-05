@@ -145,26 +145,50 @@ export default async function EditSellerListingPage({
             <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
               Category
             </label>
-            <input
-              type="text"
+            <select
               name="category"
-              defaultValue={product.category || 'phones'}
-              className="w-full h-10 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-medium"
-            />
+              defaultValue={(product.category || 'phones').toLowerCase()}
+              className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-medium"
+            >
+              <option value="phones">Smartphones</option>
+              <option value="laptops">Laptops &amp; Workstations</option>
+              <option value="desktops">Desktops &amp; Mini-PCs</option>
+              <option value="tablets">Tablets</option>
+              <option value="monitors">Monitors &amp; Displays</option>
+              <option value="gaming">Gaming &amp; Consoles</option>
+              <option value="components">PC Components &amp; GPUs</option>
+              <option value="networking">Routers &amp; Networking</option>
+              <option value="cameras">Cameras &amp; Lenses</option>
+              <option value="audio">Audio &amp; Studio Gear</option>
+              <option value="accessories">Peripherals &amp; Accessories</option>
+            </select>
           </div>
         </div>
 
         {/* Hardware Specifications */}
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
           <div>
             <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-              Storage
+              Processor (CPU)
             </label>
             <input
               type="text"
-              name="storage"
-              defaultValue={product.specs?.storage || ''}
-              placeholder="e.g. 256GB"
+              name="processor"
+              defaultValue={product.specs?.processor || ''}
+              placeholder="e.g. Intel Core i7-13700H"
+              className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+            />
+          </div>
+
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              Graphics (GPU)
+            </label>
+            <input
+              type="text"
+              name="gpu"
+              defaultValue={product.specs?.gpu || ''}
+              placeholder="e.g. RTX 4060 8GB"
               className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
             />
           </div>
@@ -177,7 +201,33 @@ export default async function EditSellerListingPage({
               type="text"
               name="ram"
               defaultValue={product.specs?.ram || ''}
-              placeholder="e.g. 16GB"
+              placeholder="e.g. 16GB DDR5"
+              className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+            />
+          </div>
+
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              Storage
+            </label>
+            <input
+              type="text"
+              name="storage"
+              defaultValue={product.specs?.storage || ''}
+              placeholder="e.g. 512GB NVMe SSD"
+              className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+            />
+          </div>
+
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              Display / Panel
+            </label>
+            <input
+              type="text"
+              name="display"
+              defaultValue={product.specs?.display || ''}
+              placeholder="e.g. 15.6&quot; 144Hz FHD"
               className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
             />
           </div>
@@ -197,7 +247,20 @@ export default async function EditSellerListingPage({
 
           <div>
             <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-              IMEI / Serial
+              Store Warranty
+            </label>
+            <input
+              type="text"
+              name="warranty"
+              defaultValue={product.specs?.warranty || ''}
+              placeholder="e.g. 3 Months Hardware Warranty"
+              className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+            />
+          </div>
+
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              IMEI / Serial (Private)
             </label>
             <input
               type="text"

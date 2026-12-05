@@ -1,296 +1,289 @@
-import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
-import { Navbar } from "@/components/Navbar";
-import { AddToCartButton } from "@/components/cart/AddToCartButton";
-import { SaveButton } from "@/components/SaveButton";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { BuyerSidebar } from "@/components/storefront/BuyerSidebar";
-import { getSponsoredProducts } from "@/lib/ads/getSponsoredProducts";
-import { AdProductCardWrapper } from "@/components/storefront/AdProductCardWrapper";
-import { AdImpressionTracker } from "@/components/storefront/AdImpressionTracker";
+import Link from 'next/link'
+import { createClient } from '@/lib/supabase/server'
+import { getAdminDb } from '@/lib/supabase/admin'
+import { Navbar } from '@/components/Navbar'
+import { BuyerSidebar } from '@/components/storefront/BuyerSidebar'
+import { SaveButton } from '@/components/SaveButton'
+import { AddToCartButton } from '@/components/cart/AddToCartButton'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import {
   Tag,
-  Zap,
-  Percent,
-  Clock,
-  Sparkles,
-  ArrowRight,
-  Flame,
   Package,
-} from "lucide-react";
-import type { Metadata } from 'next'
+  MapPin,
+  ShieldCheck,
+  Clock,
+  ArrowRight,
+  Layers,
+} from 'lucide-react'
 
-export const revalidate = 60;
+export const dynamic = 'force-dynamic'
 
-export const metadata: Metadata = {
-  title: 'Tech Deals & Clearance Hub Abuja | BenchTech',
+export const metadata = {
+  title: 'Deals & Offers | BenchTech Abuja',
   description:
-    'Curated flash discounts, negotiable clearance stocks, and price drops from verified computer village dealers across Abuja.',
-  alternates: {
-    canonical: 'https://shopbenchtech.com/deals',
-  },
-  openGraph: {
-    title: 'Daily Tech Deals & Gadget Clearance | BenchTech Abuja',
-    description: 'Save up to 30% on inspected laptops, phones, and accessories in Abuja.',
-    url: 'https://shopbenchtech.com/deals',
-    type: 'website',
-  },
+    'Live seller-scheduled discounts, bundle offers, promo codes, and best-value Abuja hardware.',
 }
 
-function resolveFirstImage(images: any): string | null {
-  if (!images) return null;
-  if (Array.isArray(images)) return images[0] || null;
-  if (typeof images === "string") {
-    try {
-      const parsed = JSON.parse(images);
-      if (Array.isArray(parsed)) return parsed[0] || null;
-    } catch {
-      return images.startsWith("http") ? images : null;
-    }
-  }
-  return null;
+interface ScheduledPromoCard {
+  id: string
+  title: string
+  promoType: string
+  promoCode?: string
+  discountType?: string
+  discountValue?: number
+  bundlePrice?: number
+  endsAt?: string
+  sellerName: string
+  productIds: string[]
 }
 
 export default async function DealsPage() {
-  const supabase = await createClient();
+  const supabase = await createClient()
+  const adminDb = getAdminDb()
 
-  // Fetch deals and active sponsored promotions in parallel
-  const [{ data: organicDeals }, sponsoredAds] = await Promise.all([
-    supabase
-      .from("products")
-      .select("*, profiles!products_seller_id_fkey(business_name, tech_trust_status)")
-      .eq("status", "published")
-      .order("price", { ascending: true })
-      .limit(20),
-    getSponsoredProducts({ limit: 4 }),
-  ]);
+  const [{ data: authData }, { data: products }, { data: promoRows }] =
+    await Promise.all([
+      supabase.auth.getUser(),
+      supabase
+        .from('products')
+        .select(
+          'id, title, brand, category, condition, price, images, location, seller_id, specs, profiles!products_seller_id_fkey(business_name, district, tech_trust_status)'
+        )
+        .eq('status', 'published')
+        .order('price', { ascending: true })
+        .limit(24),
+      adminDb
+        .from('audit_events')
+        .select('id, actor_id, metadata, result, created_at')
+        .eq('action', 'seller_scheduled_promotion')
+        .neq('result', 'cancelled')
+        .order('created_at', { ascending: false })
+        .limit(50),
+    ])
 
-  // Strict Deduplication: Merge sponsored ads with organic deals without duplicates
-  const dealMap = new Map<string, any>();
-
-  // 1. Add sponsored ads first (top rank)
-  for (const ad of sponsoredAds) {
-    if (ad?.product?.id) {
-      dealMap.set(ad.product.id, {
-        ...ad.product,
-        isSponsored: true,
-        campaignId: ad.campaignId,
-        sellerId: ad.sellerId,
-      });
-    }
+  const now = new Date()
+  const activePromos: ScheduledPromoCard[] = []
+  for (const row of promoRows || []) {
+    const meta = (row.metadata || {}) as Record<string, unknown>
+    const startsAt = meta.startsAt ? new Date(String(meta.startsAt)) : null
+    const endsAt = meta.endsAt ? new Date(String(meta.endsAt)) : null
+    if (startsAt && now < startsAt) continue
+    if (endsAt && now > endsAt) continue
+    activePromos.push({
+      id: row.id,
+      title: String(meta.title || 'Store Promotion'),
+      promoType: String(meta.promoType || 'limited_offer'),
+      promoCode: meta.promoCode ? String(meta.promoCode) : undefined,
+      discountType: meta.discountType ? String(meta.discountType) : undefined,
+      discountValue: Number(meta.discountValue || 0),
+      bundlePrice: Number(meta.bundlePrice || 0),
+      endsAt: meta.endsAt ? String(meta.endsAt) : undefined,
+      sellerName: String(meta.sellerName || 'Verified Abuja Store'),
+      productIds: Array.isArray(meta.productIds)
+        ? (meta.productIds as string[])
+        : [],
+    })
   }
 
-  // 2. Add organic deals if not already present as sponsored
-  for (const item of organicDeals || []) {
-    if (!dealMap.has(item.id)) {
-      dealMap.set(item.id, {
-        ...item,
-        isSponsored: false,
-      });
-    }
-  }
-
-  const allDeals = Array.from(dealMap.values());
+  const user = authData?.user
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col transition-colors">
+    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       <Navbar />
+
       <div className="max-w-[1700px] w-full mx-auto flex flex-1">
-        <BuyerSidebar />
+        {user && <BuyerSidebar />}
 
-        <main className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 space-y-8">
-          {/* Promotional Hero Banner */}
-          <div className="relative overflow-hidden rounded-3xl bg-linear-to-r from-blue-700 via-indigo-700 to-slate-950 text-white p-6 sm:p-10 shadow-lg">
-            <div className="max-w-xl space-y-4 relative z-10">
-              <div className="inline-flex items-center gap-2 bg-white/10 backdrop-blur-md px-3 py-1 rounded-full text-xs font-bold text-blue-200">
-                <Zap className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-                Verified Abuja Price Drops
-              </div>
-              <h1 className="text-3xl sm:text-4xl font-black tracking-tight leading-tight">
-                BenchTech Deals &amp; Clearance Hub
+        <main className="flex-1 min-w-0 p-3.5 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+          {/* Header Banner (no fake percentages or decorative sparkles) */}
+          <div className="bg-slate-900 text-white rounded-3xl p-6 sm:p-8 border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-5">
+            <div className="space-y-2 max-w-2xl">
+              <Badge className="bg-blue-600/20 text-blue-300 border border-blue-500/30 text-[10px] font-bold uppercase tracking-wider">
+                Verified Abuja Offers
+              </Badge>
+              <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
+                Deals, Promo Codes &amp; Best-Value Tech
               </h1>
-              <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
-                Curated flash discounts, negotiable clearance stocks, and promoted price
-                drops from verified computer village dealers across Abuja.
+              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                Real seller-scheduled discounts, bundle offers, and lowest-priced verified listings across Abuja. Every price shown is a real live listing price — no inflated strikethroughs.
               </p>
-              <div className="flex flex-wrap items-center gap-3 pt-2">
-                <Link href="/products?category=phones">
-                  <Button className="bg-amber-400 hover:bg-amber-500 text-slate-950 font-black text-xs px-5 h-10 rounded-xl gap-2 shadow-md cursor-pointer">
-                    <Sparkles className="w-4 h-4" /> Explore Top Discounts
-                  </Button>
-                </Link>
-              </div>
             </div>
 
-            <div className="absolute right-6 -bottom-10 opacity-10 pointer-events-none">
-              <Percent className="w-96 h-96 text-white" />
-            </div>
+            <Link href="/products" className="shrink-0">
+              <Button className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl h-11 px-5 gap-1.5 cursor-pointer">
+                <span>Browse All Categories</span>
+                <ArrowRight className="w-4 h-4" />
+              </Button>
+            </Link>
           </div>
 
-          {/* Highlight Stats Bar */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 flex items-center gap-3.5 shadow-2xs">
-              <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                <Flame className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-sm font-black text-slate-900 dark:text-slate-100">
-                  Up to 30% Off
-                </p>
-                <p className="text-[11px] text-slate-400">
-                  Refurbished flagships
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 flex items-center gap-3.5 shadow-2xs">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-                <Clock className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-sm font-black text-slate-900 dark:text-slate-100">
-                  24-Hour Drops
-                </p>
-                <p className="text-[11px] text-slate-400">
-                  Limited vendor units
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 flex items-center gap-3.5 shadow-2xs">
-              <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                <Tag className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-sm font-black text-slate-900 dark:text-slate-100">
-                  Direct Delivery
-                </p>
-                <p className="text-[11px] text-slate-400">
-                  Abuja same-day dispatch
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 flex items-center gap-3.5 shadow-2xs">
-              <div className="w-10 h-10 rounded-xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
-                <Zap className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-sm font-black text-slate-900 dark:text-slate-100">
-                  Inspected Units
-                </p>
-                <p className="text-[11px] text-slate-400">TechTrust verified</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Deals Listing Matrix */}
-          <div className="space-y-4">
-            <div className="flex justify-between items-center">
-              <div>
-                <h2 className="text-lg font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                  <Tag className="w-4 h-4 text-blue-600 dark:text-blue-400" /> Current Promotional Listings
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Live price drops and promoted vendor deals in Abuja
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {allDeals && allDeals.length > 0 ? (
-                allDeals.map((item) => {
-                  const estimatedOriginal = Math.round(Number(item.price) * 1.15);
-                  const firstImg = resolveFirstImage(item.images);
-
-                  return (
-                    <div key={item.id} className="relative group">
-                      <SaveButton product={item} />
-
-                      <AdProductCardWrapper
-                        campaignId={item.campaignId}
-                        productId={item.id}
-                        sellerId={item.sellerId}
-                        isSponsored={item.isSponsored}
-                      >
-                        <AdImpressionTracker
-                          campaignId={item.campaignId}
-                          productId={item.id}
-                          sellerId={item.sellerId}
-                          isSponsored={item.isSponsored}
-                        />
-
-                        <Link
-                          href={`/products/${item.id}`}
-                          className="block h-full"
-                        >
-                          <Card className={`h-full rounded-2xl overflow-hidden hover:shadow-md transition bg-white dark:bg-slate-900 flex flex-col justify-between ${
-                            item.isSponsored
-                              ? "border-emerald-500/70 ring-1 ring-emerald-500/20"
-                              : "border-slate-200/80 dark:border-slate-800"
-                          }`}>
-                            <div className="aspect-4/3 bg-slate-50 dark:bg-slate-800/40 relative overflow-hidden p-3 flex items-center justify-center border-b border-slate-100 dark:border-slate-800">
-                              {firstImg ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                  src={firstImg}
-                                  alt={item.title}
-                                  className="max-h-full object-contain group-hover:scale-105 transition duration-300"
-                                />
-                              ) : (
-                                <div className="text-xs text-slate-400 flex items-center gap-1">
-                                  <Package className="w-5 h-5 text-slate-400" />
-                                </div>
-                              )}
-
-                              <Badge className={`absolute top-2.5 left-2.5 text-white border-none text-[9px] font-black uppercase tracking-wider ${
-                                item.isSponsored ? "bg-emerald-600" : "bg-red-600"
-                              }`}>
-                                {item.isSponsored ? "SPONSORED DEAL" : "HOT DEAL"}
-                              </Badge>
-                            </div>
-
-                            <CardContent className="p-3.5 flex-1 flex flex-col justify-between space-y-2">
-                              <div>
-                                <h3 className="font-bold text-xs text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition line-clamp-1">
-                                  {item.title}
-                                </h3>
-                                <p className="text-[11px] text-slate-400 uppercase tracking-wider mt-0.5">
-                                  {item.brand || "Device"}
-                                </p>
-                              </div>
-
-                              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                                <div>
-                                  <p className="text-sm font-black text-blue-600 dark:text-blue-400">
-                                    ₦{Number(item.price).toLocaleString()}
-                                  </p>
-                                  <p className="text-[10px] text-slate-400 line-through">
-                                    ₦{estimatedOriginal.toLocaleString()}
-                                  </p>
-                                </div>
-                                <AddToCartButton product={item} variant="icon" />
-                              </div>
-                            </CardContent>
-                          </Card>
-                        </Link>
-                      </AdProductCardWrapper>
+          {/* Active Seller-Scheduled Campaigns & Promo Codes */}
+          {activePromos.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white flex items-center gap-2">
+                <Tag className="w-4 h-4 text-blue-600" />
+                <span>Active Store Campaigns &amp; Promo Codes</span>
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {activePromos.map((promo) => (
+                  <div
+                    key={promo.id}
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 shadow-2xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <Badge className="bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-bold uppercase">
+                        {promo.promoType === 'bundle'
+                          ? 'Bundle Offer'
+                          : promo.promoType === 'promo_code'
+                          ? 'Promo Code'
+                          : 'Limited-Time Offer'}
+                      </Badge>
+                      {promo.endsAt && (
+                        <span className="text-[11px] text-slate-400 flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          Ends {new Date(promo.endsAt).toLocaleDateString('en-NG')}
+                        </span>
+                      )}
                     </div>
-                  );
-                })
-              ) : (
-                <div className="col-span-full p-12 text-center bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    No deal items registered yet.
-                  </p>
-                </div>
-              )}
+                    <div>
+                      <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                        {promo.title}
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        {promo.sellerName}
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      {promo.promoCode ? (
+                        <span className="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 font-mono font-black text-xs text-blue-600 dark:text-blue-400">
+                          {promo.promoCode}
+                        </span>
+                      ) : promo.bundlePrice && promo.bundlePrice > 0 ? (
+                        <span className="text-sm font-black text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                          <Layers className="w-3.5 h-3.5" />
+                          Bundle: ₦{promo.bundlePrice.toLocaleString()}
+                        </span>
+                      ) : (
+                        <span className="text-sm font-black text-emerald-600 dark:text-emerald-400">
+                          {promo.discountType === 'percentage'
+                            ? `${promo.discountValue}% Off`
+                            : `₦${(promo.discountValue || 0).toLocaleString()} Off`}
+                        </span>
+                      )}
+                      <Link
+                        href={
+                          promo.productIds[0]
+                            ? `/products/${promo.productIds[0]}`
+                            : '/products'
+                        }
+                        className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline"
+                      >
+                        Shop Offer &rarr;
+                      </Link>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Best-Value Live Listings */}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white">
+                Best-Value Live Listings in Abuja
+              </h2>
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                Sorted by lowest verified price
+              </span>
             </div>
-          </div>
+
+            {(products || []).length === 0 ? (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-12 text-center space-y-2">
+                <Package className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto" />
+                <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                  No active listings found right now
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-4">
+                {(products || []).map((item) => {
+                  const seller = Array.isArray(item.profiles)
+                    ? item.profiles[0]
+                    : item.profiles
+                  const imgUrl = Array.isArray(item.images) ? item.images[0] : null
+                  return (
+                    <div
+                      key={item.id}
+                      className="relative group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col justify-between shadow-2xs hover:shadow-md transition"
+                    >
+                      <SaveButton product={item} />
+                      <Link
+                        href={`/products/${item.id}`}
+                        className="aspect-square bg-slate-50 dark:bg-slate-800/50 p-3 flex items-center justify-center relative overflow-hidden"
+                      >
+                        <Badge className="absolute top-2 left-2 bg-slate-900/80 text-white border-none text-[9px] font-bold capitalize">
+                          {item.condition?.replace(/_/g, ' ') || 'Verified'}
+                        </Badge>
+                        {imgUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={imgUrl}
+                            alt={item.title}
+                            className="max-h-full max-w-full object-contain group-hover:scale-105 transition"
+                          />
+                        ) : (
+                          <Package className="w-8 h-8 text-slate-400" />
+                        )}
+                      </Link>
+
+                      <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-2.5">
+                        <div className="space-y-1">
+                          <Link
+                            href={`/products/${item.id}`}
+                            className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 line-clamp-2"
+                          >
+                            {item.title}
+                          </Link>
+                          <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+                            <span className="truncate flex items-center gap-0.5">
+                              <MapPin className="w-3 h-3 shrink-0" />
+                              {seller?.district || item.location || 'Abuja'}
+                            </span>
+                            {seller?.tech_trust_status === 'verified' && (
+                              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                          <span className="text-sm sm:text-base font-black text-blue-600 dark:text-blue-400">
+                            ₦{Number(item.price || 0).toLocaleString()}
+                          </span>
+                          <AddToCartButton
+                            product={{
+                              id: item.id,
+                              title: item.title,
+                              price: Number(item.price || 0),
+                              images: imgUrl ? [imgUrl] : [],
+                              seller_id: item.seller_id,
+                              condition: item.condition,
+                              brand: item.brand,
+                              specs: (item.specs || {}) as Record<string, unknown>,
+                            }}
+                            variant="icon"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </section>
         </main>
       </div>
     </div>
-  );
+  )
 }

@@ -55,7 +55,7 @@ export async function Navbar() {
     <header className="sticky top-0 z-40 w-full bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 transition-colors">
       <div className="w-full px-3 sm:px-5 lg:px-6 h-16 lg:h-[68px] flex items-center justify-between gap-2 sm:gap-4">
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {user && <MobileSidebarDrawer profile={profile} />}
+          <MobileSidebarDrawer profile={profile} />
 
           <Link
             href={user ? '/feed' : '/'}
@@ -76,7 +76,7 @@ export async function Navbar() {
         <form
           action="/products"
           method="GET"
-          className="flex-1 min-w-0 max-w-xl lg:max-w-2xl mx-2 flex items-center relative"
+          className="hidden sm:flex flex-1 min-w-0 max-w-xl lg:max-w-2xl mx-2 items-center relative"
         >
           <input
             type="text"
@@ -114,11 +114,11 @@ export async function Navbar() {
                 )}
 
                 {isDeliverer && (
-                  <Link href="/delivery">
+                  <Link href="/delivery" className="hidden sm:block">
                     <Button
                       size="sm"
                       variant="outline"
-                      className="text-xs lg:text-[13px] h-8 lg:h-9 px-2.5 lg:px-3.5 gap-1.5 border-sky-200 dark:border-sky-800/80 text-sky-600 dark:text-sky-400 bg-white dark:bg-slate-900 hover:bg-sky-50 dark:hover:bg-sky-950/40 font-bold rounded-xl shadow-2xs transition cursor-pointer"
+                      className="text-xs lg:text-[13px] h-9 px-2.5 lg:px-3.5 gap-1.5 border-sky-200 dark:border-sky-800/80 text-sky-600 dark:text-sky-400 bg-white dark:bg-slate-900 hover:bg-sky-50 dark:hover:bg-sky-950/40 font-bold rounded-xl shadow-2xs transition cursor-pointer"
                       title="Delivery Hub"
                     >
                       <Truck className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
@@ -127,11 +127,11 @@ export async function Navbar() {
                   </Link>
                 )}
 
-                <Link href={sellerDestination}>
+                <Link href={sellerDestination} className="hidden min-[420px]:block">
                   <Button
                     size="sm"
                     variant="outline"
-                    className="text-xs lg:text-[13px] h-8 lg:h-9 px-2.5 lg:px-3.5 gap-1.5 border-blue-200 dark:border-blue-800/80 text-blue-600 dark:text-blue-400 bg-white dark:bg-slate-900 hover:bg-blue-50 dark:hover:bg-blue-950/40 font-bold rounded-xl shadow-2xs transition cursor-pointer"
+                    className="text-xs lg:text-[13px] h-9 px-2.5 lg:px-3.5 gap-1.5 border-blue-200 dark:border-blue-800/80 text-blue-600 dark:text-blue-400 bg-white dark:bg-slate-900 hover:bg-blue-50 dark:hover:bg-blue-950/40 font-bold rounded-xl shadow-2xs transition cursor-pointer"
                     title={isSeller ? 'Seller Hub' : 'Become a Seller'}
                   >
                     <Store className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
@@ -175,6 +175,25 @@ export async function Navbar() {
             </div>
           )}
         </div>
+      </div>
+
+      {/* Full-width Search Row for Mobile / Android Viewports */}
+      <div className="sm:hidden px-3 pb-2.5">
+        <form action="/products" method="GET" className="relative flex items-center">
+          <input
+            type="text"
+            name="q"
+            placeholder="Search gadgets in Abuja..."
+            className="w-full h-10 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 pl-3.5 pr-11 text-xs rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800 transition font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
+          />
+          <button
+            type="submit"
+            aria-label="Search hardware"
+            className="absolute right-1.5 bg-blue-600 hover:bg-blue-700 text-white p-2 rounded-lg transition shrink-0 shadow-2xs cursor-pointer"
+          >
+            <Search className="w-3.5 h-3.5" />
+          </button>
+        </form>
       </div>
     </header>
   )

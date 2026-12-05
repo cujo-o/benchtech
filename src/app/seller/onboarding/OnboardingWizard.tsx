@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { createBrowserClient } from '@supabase/ssr'
+import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { NIGERIAN_BANKS } from '@/lib/verification/provider'
@@ -166,10 +166,7 @@ export function OnboardingWizard({
   const [bankVerifying, setBankVerifying] = useState<boolean>(false)
   const [confirmedDeclaration, setConfirmedDeclaration] = useState<boolean>(false)
 
-  const supabase = createBrowserClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  )
+  const supabase = createClient()
 
   const handleFileUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
@@ -423,7 +420,7 @@ export function OnboardingWizard({
               Verification in Progress
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Our team and automated systems are verifying your submission. This typically takes 24 to 48 hours.
+              Our verification team is reviewing your documents and bank details. Reviews typically take 24 to 48 hours.
             </p>
           </div>
         </div>
@@ -674,12 +671,13 @@ export function OnboardingWizard({
           </button>
         </div>
 
-        {/* Horizontal Stepper */}
-        <div
-          className={`grid gap-1.5 ${
-            sellerType === 'individual' ? 'grid-cols-5' : 'grid-cols-7'
-          }`}
-        >
+        {/* Responsive Horizontal Stepper (scrollable on narrow Android viewports) */}
+        <div className="overflow-x-auto pb-1 -mx-1 px-1">
+          <div
+            className={`grid gap-2 min-w-[420px] sm:min-w-0 ${
+              sellerType === 'individual' ? 'grid-cols-5' : 'grid-cols-7'
+            }`}
+          >
           {stepsList.map((s) => {
             const isCompleted = step > s.id
             const isCurrent = step === s.id
@@ -710,6 +708,7 @@ export function OnboardingWizard({
               </div>
             )
           })}
+          </div>
         </div>
       </div>
 
@@ -1022,7 +1021,7 @@ export function OnboardingWizard({
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> Your face matches your ID
                 </p>
                 <p className="flex items-center gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> Liveness check passes
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> Selfie photo is clear and well-lit
                 </p>
                 <p className="flex items-center gap-2">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> Information is accurate

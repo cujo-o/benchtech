@@ -38,6 +38,7 @@ export function SellerEnquiriesClient({
   const [openRespondId, setOpenRespondId] = useState<string | null>(null)
   const [submittingId, setSubmittingId] = useState<string | null>(null)
   const [alertMsg, setAlertMsg] = useState<string | null>(null)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
   async function handleRespondToRequest(
     e: React.FormEvent<HTMLFormElement>,
@@ -46,18 +47,21 @@ export function SellerEnquiriesClient({
     e.preventDefault()
     setSubmittingId(reqId)
     setAlertMsg(null)
+    setErrorMsg(null)
 
     const formData = new FormData(e.currentTarget)
     const res = await sellerRespondToDeviceRequestAction(formData)
 
     setSubmittingId(null)
-    if (!res?.error) {
-      setOpenRespondId(null)
-      setAlertMsg(
-        'Buyer notified. Your storefront link and offer are now visible on the buyer’s request page.'
-      )
-      router.refresh()
+    if (res?.error) {
+      setErrorMsg(res.error)
+      return
     }
+    setOpenRespondId(null)
+    setAlertMsg(
+      'Buyer notified. Your storefront link and offer are now visible on the buyer’s request page.'
+    )
+    router.refresh()
   }
 
   async function handleReplyEnquiry(
@@ -67,15 +71,18 @@ export function SellerEnquiriesClient({
     e.preventDefault()
     setSubmittingId(enqId)
     setAlertMsg(null)
+    setErrorMsg(null)
 
     const formData = new FormData(e.currentTarget)
     const res = await sellerReplyToProductEnquiryAction(formData)
 
     setSubmittingId(null)
-    if (!res?.error) {
-      setAlertMsg('Reply sent to buyer.')
-      router.refresh()
+    if (res?.error) {
+      setErrorMsg(res.error)
+      return
     }
+    setAlertMsg('Reply sent to buyer.')
+    router.refresh()
   }
 
   return (
@@ -83,7 +90,7 @@ export function SellerEnquiriesClient({
       {/* Header */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <MessageSquare className="w-6 h-6 text-blue-600 dark:text-blue-400" />
             <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white">
               Buyer Enquiries &amp; Device Requests
@@ -94,7 +101,7 @@ export function SellerEnquiriesClient({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setActiveTab('requests')}
@@ -122,6 +129,19 @@ export function SellerEnquiriesClient({
           </button>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="p-4 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs font-bold text-red-700 dark:text-red-300 flex items-center justify-between gap-2">
+          <span>{errorMsg}</span>
+          <button
+            type="button"
+            onClick={() => setErrorMsg(null)}
+            className="underline text-[11px] cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {alertMsg && (
         <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-bold text-emerald-800 dark:text-emerald-200 flex items-center justify-between">
@@ -334,7 +354,7 @@ export function SellerEnquiriesClient({
                 className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-xs space-y-3.5 text-xs"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-bold text-slate-900 dark:text-white">
                       {enq.buyer_name || 'Prospective Buyer'}
                     </span>

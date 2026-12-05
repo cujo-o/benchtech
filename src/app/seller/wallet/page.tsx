@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
-import { createClient as createAdminClient } from '@supabase/supabase-js'
+import { getAdminDb } from '@/lib/supabase/admin'
+import { settlePaystackTransaction } from '@/lib/payments/settlePaystackTransaction'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { Badge } from '@/components/ui/badge'
@@ -18,22 +19,13 @@ import {
 
 export const dynamic = 'force-dynamic'
 
-function getSupabaseAdmin() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  return createAdminClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
-}
-
 export default async function SellerWalletPage({
   searchParams,
 }: {
   searchParams: Promise<{ reference?: string; trxref?: string; wallet_topup?: string }>
 }) {
   const params = await searchParams
-  const reference = params?.reference || params?.trxref
+  const reference = (params?.reference || params?.trxref || '').trim()
 
   const supabase = await createClient()
   const {
@@ -42,7 +34,7 @@ export default async function SellerWalletPage({
 
   if (!user) redirect('/login')
 
-  const supabaseAdmin = getSupabaseAdmin()
+  const supabaseAdmin = getAdminDb()
   let newlyCreditedAmount: number | null = null
 
   if (reference) {
@@ -50,7 +42,7 @@ export default async function SellerWalletPage({
     if (secretKey) {
       try {
         const paystackRes = await fetch(
-          `https://api.paystack.co/transaction/verify/${reference}`,
+          `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`,
           {
             headers: { Authorization: `Bearer ${secretKey}` },
             cache: 'no-store',
@@ -60,41 +52,17 @@ export default async function SellerWalletPage({
 
         if (paystackData.status && paystackData.data?.status === 'success') {
           const txData = paystackData.data
-          const topupAmount =
-            Number(txData.metadata?.amount) || Number(txData.amount) / 100
+          const txMeta = (txData.metadata || {}) as Record<string, unknown>
 
-          const { data: existingTx } = await supabaseAdmin
-            .from('ad_wallet_transactions')
-            .select('id')
-            .eq('reference', reference)
-            .maybeSingle()
-
-          if (!existingTx && topupAmount > 0) {
-            await supabaseAdmin.from('ad_wallet_transactions').insert({
-              seller_id: user.id,
-              reference: reference,
-              amount: topupAmount,
-            })
-
-            const { data: currentWallet } = await supabaseAdmin
-              .from('ad_wallets')
-              .select('balance')
-              .eq('seller_id', user.id)
-              .maybeSingle()
-
-            const updatedBalance =
-              Number(currentWallet?.balance || 0) + topupAmount
-
-            await supabaseAdmin.from('ad_wallets').upsert(
-              {
-                seller_id: user.id,
-                balance: updatedBalance,
-                updated_at: new Date().toISOString(),
-              },
-              { onConflict: 'seller_id' }
-            )
-
-            newlyCreditedAmount = topupAmount
+          // Strictly require ad_wallet_topup owned by this exact seller (blocks cross-user reference hijacking!)
+          if (
+            txMeta.purpose === 'ad_wallet_topup' &&
+            String(txMeta.seller_id || '') === user.id
+          ) {
+            const settled = await settlePaystackTransaction(txData, user.id)
+            if (settled.verified && !settled.alreadyProcessed && settled.creditedAmount) {
+              newlyCreditedAmount = settled.creditedAmount
+            }
           }
         }
       } catch (err) {
@@ -129,16 +97,29 @@ export default async function SellerWalletPage({
   const adWalletBalance = Number(adWallet?.balance || 0).toLocaleString()
 
   const pendingVerification = (orders || [])
-    .filter(
-      (o) =>
-        o.status === 'paid' ||
-        o.status === 'in_escrow' ||
-        o.payout_status === 'on_hold'
-    )
+    .filter((o) => {
+      const st = o.order_status || o.status
+      return (
+        st !== 'cancelled' &&
+        st !== 'refunded' &&
+        o.payout_status !== 'paid' &&
+        (st === 'paid' ||
+          st === 'in_escrow' ||
+          st === 'dispatched' ||
+          st === 'delivered' ||
+          o.payout_status === 'on_hold' ||
+          o.payout_status === 'eligible')
+      )
+    })
     .reduce((acc, curr) => acc + Number(curr.seller_payout || 0), 0)
 
   const totalSettledEarnings = (orders || [])
-    .filter((o) => o.status === 'completed' || o.payout_status === 'paid')
+    .filter(
+      (o) =>
+        o.order_status === 'completed' ||
+        o.status === 'completed' ||
+        o.payout_status === 'paid'
+    )
     .reduce((acc, curr) => acc + Number(curr.seller_payout || 0), 0)
 
   const bankInfo = {
@@ -148,7 +129,7 @@ export default async function SellerWalletPage({
   }
 
   return (
-    <div className="p-3 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto w-full text-slate-900 dark:text-slate-100">
+    <div className="space-y-6 w-full text-slate-900 dark:text-slate-100">
       {newlyCreditedAmount !== null && (
         <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-2xl p-4 flex items-center justify-between text-emerald-800 dark:text-emerald-200 animate-in fade-in">
           <div className="flex items-center gap-2.5">

@@ -53,5 +53,5 @@ export function AdImpressionTracker({
     return () => observer.disconnect()
   }, [productId, campaignId, sellerId, isSponsored])
 
-  return <div ref={containerRef} className="contents" />
+  return <div ref={containerRef} aria-hidden="true" className="h-px w-full pointer-events-none" />
 }
