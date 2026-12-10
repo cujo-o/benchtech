@@ -31,15 +31,19 @@ export default async function ComparePage({
     const { data } = await supabase
       .from('products')
       .select(
-        'id, title, brand, model, category, condition, price, images, specs, description, location, seller_id, profiles!products_seller_id_fkey(district)'
+        'id, title, brand, model, category, condition, price, images, specs, location, seller_id, profiles!products_seller_id_fkey(district)'
       )
       .in('id', rawIds)
       .eq('status', 'published')
 
-    initialProducts = (data || []).map((p) => ({
-      ...p,
-      specs: stripSensitiveSpecs(p.specs as Record<string, unknown> | null),
-    }))
+    initialProducts = (data || []).map((p) => {
+      const cleanSpecs = stripSensitiveSpecs(p.specs as Record<string, unknown> | null)
+      return {
+        ...p,
+        description: String(cleanSpecs.description || cleanSpecs.primary_spec || ''),
+        specs: cleanSpecs,
+      }
+    })
   }
 
   return (

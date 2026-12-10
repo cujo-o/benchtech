@@ -37,7 +37,7 @@ export default async function SellerBranchesPage() {
         .limit(200),
       adminDb
         .from('products')
-        .select('id, title, price, stock_quantity')
+        .select('id, title, price, specs')
         .eq('seller_id', user.id)
         .order('created_at', { ascending: false })
         .limit(100),
@@ -121,12 +121,15 @@ export default async function SellerBranchesPage() {
         <BranchesClient
           branches={branches}
           transfers={transfers}
-          products={(products || []).map((p) => ({
-            id: p.id,
-            title: p.title,
-            price: Number(p.price || 0),
-            stock_quantity: p.stock_quantity,
-          }))}
+          products={(products || []).map((p) => {
+            const sp = (p.specs || {}) as Record<string, unknown>
+            return {
+              id: p.id,
+              title: p.title,
+              price: Number(p.price || 0),
+              stock_quantity: Number(sp.stock_quantity ?? 1),
+            }
+          })}
           orders={enrichedOrders}
         />
       </div>

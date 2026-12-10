@@ -831,7 +831,7 @@ export async function quickUpdateProductAction(input: {
 
     const { data: prod } = await adminDb
       .from('products')
-      .select('id, seller_id, title, price, stock_quantity')
+      .select('id, seller_id, title, price, specs')
       .eq('id', input.productId)
       .maybeSingle()
 
@@ -839,11 +839,16 @@ export async function quickUpdateProductAction(input: {
       return { error: 'Product not found or access denied.' }
     }
 
+    const nextSpecs = {
+      ...((prod.specs as Record<string, unknown> | null) || {}),
+      stock_quantity: stockQuantity,
+    }
+
     await adminDb
       .from('products')
       .update({
         price,
-        stock_quantity: stockQuantity,
+        specs: nextSpecs,
         status: input.status,
         updated_at: new Date().toISOString(),
       })

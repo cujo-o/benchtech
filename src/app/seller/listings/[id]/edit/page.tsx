@@ -136,7 +136,7 @@ export default async function EditSellerListingPage({
               type="number"
               name="quantity"
               min={1}
-              defaultValue={product.stock_quantity || 1}
+              defaultValue={product.stock_quantity ?? product.specs?.stock_quantity ?? 1}
               className="w-full h-10 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold"
             />
           </div>
@@ -278,7 +278,7 @@ export default async function EditSellerListingPage({
           <textarea
             name="description"
             rows={4}
-            defaultValue={product.description || ''}
+            defaultValue={product.description || product.specs?.description || product.specs?.primary_spec || ''}
             required
             className="w-full p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-medium"
           />

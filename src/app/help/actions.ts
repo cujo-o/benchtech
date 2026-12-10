@@ -198,7 +198,7 @@ export async function getProductDetailsTool(searchQuery: string) {
   const { data: products } = await adminDb
     .from('products')
     .select(
-      'id, title, brand, model, category, condition, price, stock_quantity, specs, location, profiles!products_seller_id_fkey(business_name, district, tech_trust_status)'
+      'id, title, brand, model, category, condition, price, specs, location, profiles!products_seller_id_fkey(business_name, district, tech_trust_status)'
     )
     .eq('status', 'published')
     .or(`title.ilike.%${clean}%,brand.ilike.%${clean}%,category.ilike.%${clean}%`)
@@ -214,7 +214,7 @@ export async function getProductDetailsTool(searchQuery: string) {
         brand: p.brand,
         condition: p.condition?.replace(/_/g, ' ') || 'Used',
         price: Number(p.price || 0),
-        stock: Number(p.stock_quantity || 1),
+        stock: Number(p.specs?.stock_quantity ?? 1),
         specs: {
           storage: p.specs?.storage || null,
           ram: p.specs?.ram || null,

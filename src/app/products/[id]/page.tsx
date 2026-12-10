@@ -159,9 +159,23 @@ export default async function ProductDetailPage({
     ([key, val]) =>
       val &&
       typeof val === 'string' &&
-      !['ownership_proof_url', 'serial_number', 'product_verification'].includes(
-        key
-      )
+      ![
+        'ownership_proof_url',
+        'serial_number',
+        'product_verification',
+        'description',
+        'stock_quantity',
+      ].includes(key)
+  )
+  const stockCount = Math.max(
+    1,
+    Number(product.stock_quantity ?? product.specs?.stock_quantity ?? 1)
+  )
+  const productDescription = String(
+    product.description ||
+      product.specs?.description ||
+      product.specs?.primary_spec ||
+      'Verified hardware available for physical inspection and delivery in Abuja.'
   )
 
   return (
@@ -222,7 +236,7 @@ export default async function ProductDetailPage({
                       ₦{Number(product.price || 0).toLocaleString()}
                     </span>
                     <span className="text-xs text-slate-400 font-semibold">
-                      • {Number(product.stock_quantity || 1)} in stock
+                      • {stockCount} in stock
                     </span>
                   </div>
                 </div>
@@ -387,8 +401,7 @@ export default async function ProductDetailPage({
                 Condition &amp; Seller Notes
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
-                {product.description ||
-                  'Verified hardware available for physical inspection and delivery in Abuja.'}
+                {productDescription}
               </p>
               <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1.5 text-[11px] text-slate-500">
                 <p className="flex items-center gap-1.5">

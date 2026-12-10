@@ -270,16 +270,20 @@ export async function generateAdaptiveSetupRecommendations(
   const { data: rawProducts } = await adminDb
     .from('products')
     .select(
-      'id, title, price, condition, brand, category, images, seller_id, stock_quantity, specs, location, status, profiles!products_seller_id_fkey(business_name, full_name, district, tech_trust_status)'
+      'id, title, price, condition, brand, category, images, seller_id, specs, location, status, profiles!products_seller_id_fkey(business_name, full_name, district, tech_trust_status)'
     )
     .eq('status', 'published')
     .order('created_at', { ascending: false })
     .limit(180)
 
   const allProducts: CatalogProductSummary[] = (rawProducts || [])
-    .filter((p) => Number(p.stock_quantity ?? 1) > 0 && Number(p.price || 0) > 0)
+    .filter((p) => {
+      const sp = (p.specs || {}) as Record<string, unknown>
+      return Number(sp.stock_quantity ?? 1) > 0 && Number(p.price || 0) > 0
+    })
     .map((p) => {
       const seller = Array.isArray(p.profiles) ? p.profiles[0] : p.profiles
+      const sp = (p.specs || {}) as Record<string, unknown>
       return {
         id: String(p.id),
         title: String(p.title || 'Hardware Item'),
@@ -294,8 +298,8 @@ export async function generateAdaptiveSetupRecommendations(
         ),
         seller_verified: seller?.tech_trust_status === 'verified',
         district: String(seller?.district || p.location || 'Abuja'),
-        stock_quantity: Number(p.stock_quantity ?? 1),
-        specs: stripSensitiveSpecs(p.specs as Record<string, unknown> | null),
+        stock_quantity: Number(sp.stock_quantity ?? 1),
+        specs: stripSensitiveSpecs(sp),
       }
     })
 
@@ -825,7 +829,7 @@ export async function revalidateSetupItemsAction(
   const { data: liveProducts } = await adminDb
     .from('products')
     .select(
-      'id, title, price, status, stock_quantity, condition, brand, images, seller_id, specs'
+      'id, title, price, status, condition, brand, images, seller_id, specs'
     )
     .in('id', productIds)
 
@@ -835,10 +839,11 @@ export async function revalidateSetupItemsAction(
 
   for (const req of normalized) {
     const found = (liveProducts || []).find((p) => p.id === req.id)
+    const foundSpecs = (found?.specs || {}) as Record<string, unknown>
     if (
       !found ||
       found.status !== 'published' ||
-      Number(found.stock_quantity ?? 1) <= 0
+      Number(foundSpecs.stock_quantity ?? 1) <= 0
     ) {
       warnings.push(
         `"${found?.title || 'An item'}" is no longer available in stock and was removed.`

@@ -433,7 +433,7 @@ export async function settlePaystackTransaction(
   const [{ data: dbProducts }, policy] = await Promise.all([
     adminDb
       .from('products')
-      .select('id, title, price, seller_id, stock_quantity, status, images, condition')
+      .select('id, title, price, seller_id, specs, status, images, condition')
       .in('id', productIds),
     getPlatformPolicyConfig(),
   ])
@@ -582,16 +582,17 @@ export async function settlePaystackTransaction(
 
     createdOrderIds.push(insertedOrder.id)
 
-    // Decrement product stock safely
+    // Decrement product stock safely inside specs JSONB (works across all live schemas)
     for (const item of groupItems) {
       const dbProd = productMap.get(item.id)
       if (!dbProd) continue
-      const currentStock = Number(dbProd.stock_quantity ?? 1)
+      const existingSpecs = (dbProd.specs || {}) as Record<string, unknown>
+      const currentStock = Number(existingSpecs.stock_quantity ?? 1)
       const nextStock = Math.max(0, currentStock - item.quantity)
       await adminDb
         .from('products')
         .update({
-          stock_quantity: nextStock,
+          specs: { ...existingSpecs, stock_quantity: nextStock },
           ...(nextStock === 0 ? { status: 'sold' } : {}),
           updated_at: now,
         })

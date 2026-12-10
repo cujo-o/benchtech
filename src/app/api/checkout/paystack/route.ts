@@ -157,7 +157,7 @@ export async function POST(request: Request) {
           adminDb
             .from('products')
             .select(
-              'id, title, price, status, stock_quantity, condition, brand, images, seller_id'
+              'id, title, price, status, specs, condition, brand, images, seller_id'
             )
             .in('id', itemIds),
           getPlatformPolicyConfig(),
@@ -200,7 +200,8 @@ export async function POST(request: Request) {
           )
         }
 
-        const liveStock = Number(dbProd.stock_quantity ?? 1)
+        const prodSpecs = (dbProd.specs || {}) as Record<string, unknown>
+        const liveStock = Number(prodSpecs.stock_quantity ?? 1)
         if (liveStock < qty) {
           return NextResponse.json(
             {

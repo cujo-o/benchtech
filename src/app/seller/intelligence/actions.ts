@@ -677,7 +677,7 @@ export async function getSellerIntelligenceSnapshot() {
     adminDb
       .from('products')
       .select(
-        'id, seller_id, title, category, brand, condition, price, stock_quantity, stock, status, views_count, created_at, updated_at, seller:profiles!products_seller_id_fkey(business_name, full_name)'
+        'id, seller_id, title, category, brand, condition, price, status, views, specs, created_at, updated_at, seller:profiles!products_seller_id_fkey(business_name, full_name)'
       )
       .eq('status', 'published')
       .order('updated_at', { ascending: false })
@@ -718,17 +718,28 @@ export async function getSellerIntelligenceSnapshot() {
       .limit(200),
   ])
 
-  const myProducts: SellerProductRecord[] = (myProductsRaw || []).map((p) => ({
-    ...p,
-    specs: stripSensitiveSpecs(p.specs),
-    price: Number(p.price || 0),
-  }))
+  const myProducts: SellerProductRecord[] = (myProductsRaw || []).map((p) => {
+    const cleanSpecs = stripSensitiveSpecs(p.specs)
+    return {
+      ...p,
+      description: String(
+        p.description || cleanSpecs.description || cleanSpecs.primary_spec || ''
+      ),
+      stock_quantity: Number(p.stock_quantity ?? cleanSpecs.stock_quantity ?? 1),
+      views_count: Number(p.views_count ?? p.views ?? 0),
+      specs: cleanSpecs,
+      price: Number(p.price || 0),
+    }
+  })
 
   const marketProducts = (marketProductsRaw || []).map((p) => {
     const sellerObj = Array.isArray(p.seller) ? p.seller[0] : p.seller
+    const sp = (p.specs || {}) as Record<string, unknown>
     return {
       ...p,
       price: Number(p.price || 0),
+      stock_quantity: Number(sp.stock_quantity ?? 1),
+      views_count: Number(p.views ?? 0),
       seller_name: sellerObj?.business_name || sellerObj?.full_name || 'Verified Seller',
     }
   })
@@ -916,7 +927,7 @@ export async function getSellerIntelligenceSnapshot() {
   for (const mp of marketProducts) {
     const b = getBucket(mp.category || 'Other Hardware')
     b.listings += 1
-    const qty = Number(mp.stock_quantity ?? mp.stock ?? 1)
+    const qty = Number(mp.stock_quantity ?? 1)
     if (qty > 0) b.availableUnits += qty
     b.views += Number(mp.views_count || 0)
     if (mp.price > 0) b.prices.push(mp.price)
@@ -1288,7 +1299,7 @@ export async function applyApprovedListingOptimisationAction(input: {
 
     const { data: existing } = await adminDb
       .from('products')
-      .select('id, seller_id, title, description')
+      .select('id, seller_id, title, specs')
       .eq('id', input.productId)
       .maybeSingle()
 
@@ -1296,12 +1307,14 @@ export async function applyApprovedListingOptimisationAction(input: {
       return { error: 'Listing not found or access denied.' }
     }
 
+    const existingSpecs = (existing.specs || {}) as Record<string, unknown>
+    const previousDesc = String(existingSpecs.description || existingSpecs.primary_spec || '')
     const now = new Date().toISOString()
     await adminDb
       .from('products')
       .update({
         title: cleanTitle,
-        description: cleanDesc,
+        specs: { ...existingSpecs, description: cleanDesc },
         updated_at: now,
       })
       .eq('id', input.productId)
@@ -1316,7 +1329,7 @@ export async function applyApprovedListingOptimisationAction(input: {
       metadata: {
         previous_title: existing.title,
         new_title: cleanTitle,
-        previous_description: existing.description,
+        previous_description: previousDesc,
         new_description: cleanDesc,
         approved_at: now,
       },
@@ -1371,7 +1384,7 @@ export async function createListingAbTestAction(input: {
 
     const { data: prod } = await adminDb
       .from('products')
-      .select('id, seller_id, title, images, views_count')
+      .select('id, seller_id, title, images, views')
       .eq('id', input.productId)
       .maybeSingle()
 
@@ -1401,7 +1414,7 @@ export async function createListingAbTestAction(input: {
         variableType: input.variableType,
         variantA,
         variantB: input.variantB.trim(),
-        baselineViews: Number(prod.views_count || 0),
+        baselineViews: Number(prod.views || 0),
       },
     })
 

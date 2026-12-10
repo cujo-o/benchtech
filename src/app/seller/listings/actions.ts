@@ -111,10 +111,12 @@ export async function createProductListingAction(payload: {
     .eq('id', user.id)
     .maybeSingle()
 
-  // Merge product verification metadata into structured specs
-  const mergedSpecs: Record<string, string> = {
+  // Merge product verification metadata, description, and stock into structured specs
+  const mergedSpecs: Record<string, string | number> = {
     ...payload.specs,
+    stock_quantity: Math.max(1, Number(payload.quantity) || 1),
   }
+  if (description) mergedSpecs.description = description
   if (payload.model) mergedSpecs.model = payload.model
   if (payload.warrantyInfo) mergedSpecs.warranty = payload.warrantyInfo
   if (payload.repairHistory) mergedSpecs.repair_history = payload.repairHistory
@@ -141,8 +143,6 @@ export async function createProductListingAction(payload: {
       model: payload.model.trim() || null,
       condition: payload.condition,
       price,
-      stock_quantity: Math.max(1, Number(payload.quantity) || 1),
-      description,
       images: payload.images,
       specs: mergedSpecs,
       location: sellerProfile?.district || 'Abuja',
@@ -288,8 +288,10 @@ export async function bulkCreateProductListingsAction(
     category: row.category,
     price: row.price,
     condition: row.condition,
-    stock_quantity: row.stock_quantity,
-    description: row.description || 'Verified Abuja hardware listing.',
+    specs: {
+      stock_quantity: row.stock_quantity,
+      description: row.description || 'Verified Abuja hardware listing.',
+    },
     location: sellerProfile?.district || 'Abuja',
     images: [],
     status: 'published',

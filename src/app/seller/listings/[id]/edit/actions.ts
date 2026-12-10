@@ -56,7 +56,9 @@ export async function updateSellerListingAction(formData: FormData) {
 
   const updatedSpecs: Record<string, any> = {
     ...(existing.specs || {}),
+    stock_quantity: quantity,
   }
+  if (description) updatedSpecs.description = description
   if (storage) updatedSpecs.storage = storage
   if (ram) updatedSpecs.ram = ram
   if (processor) updatedSpecs.processor = processor
@@ -81,8 +83,6 @@ export async function updateSellerListingAction(formData: FormData) {
       category,
       condition,
       price,
-      stock_quantity: quantity,
-      description,
       specs: updatedSpecs,
       updated_at: new Date().toISOString(),
     })

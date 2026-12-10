@@ -61,7 +61,10 @@ export async function createListing(formData: FormData) {
       price,
       category,
       condition,
-      description,
+      specs: {
+        description,
+        stock_quantity: 1,
+      },
       location,
       images,
       status: 'published',

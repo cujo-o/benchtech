@@ -31,9 +31,12 @@ export default async function InventoryPage() {
   ])
 
   const normalized = (products || []).map((p) => {
+    const sp = (p.specs || {}) as Record<string, unknown>
     const qty =
       p.stock_quantity !== null && p.stock_quantity !== undefined
         ? Number(p.stock_quantity)
+        : sp.stock_quantity !== null && sp.stock_quantity !== undefined
+        ? Number(sp.stock_quantity)
         : p.stock !== null && p.stock !== undefined
         ? Number(p.stock)
         : 1
