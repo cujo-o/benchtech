@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
+import { uploadPlatformFile } from '@/lib/uploads/uploadFile'
 import { createDeliveryJobFromOrder } from '@/app/actions/delivery'
 import { Button } from '@/components/ui/button'
 import {
@@ -56,7 +56,6 @@ export function DispatchModal({
   deliveryAddress,
 }: DispatchModalProps) {
   const router = useRouter()
-  const supabase = createClient()
 
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -127,19 +126,18 @@ export function DispatchModal({
     setUploading(true)
     setError(null)
     try {
-      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
-      const path = `${folder}/${resolvedOrderId}-${Date.now()}-${Math.random()
-        .toString(36)
-        .slice(2, 7)}.${ext}`
-      const { error: uploadErr } = await supabase.storage
-        .from('products')
-        .upload(path, file, { upsert: true })
-      if (uploadErr) {
-        setError(`Photo upload failed: ${uploadErr.message}`)
-        return null
-      }
-      const { data: pub } = supabase.storage.from('products').getPublicUrl(path)
-      return pub.publicUrl
+      const { url } = await uploadPlatformFile({
+        file,
+        scope: 'public',
+        folder,
+        fieldKey: resolvedOrderId,
+      })
+      return url
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : 'Photo upload failed.'
+      )
+      return null
     } finally {
       setUploading(false)
     }

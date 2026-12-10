@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
+import { uploadPlatformFile } from '@/lib/uploads/uploadFile'
 import { reportDeliveryExceptionAction } from '@/app/actions/delivery'
 import { Button } from '@/components/ui/button'
 import { AlertTriangle, X, Loader2, Camera, Trash2 } from 'lucide-react'
@@ -30,7 +30,6 @@ export function DeliveryExceptionModal({
   order?: { id?: string; order_number?: string }
 }) {
   const router = useRouter()
-  const supabase = createClient()
 
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -69,17 +68,17 @@ export function DeliveryExceptionModal({
     setUploading(true)
     setError(null)
     try {
-      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
-      const path = `delivery-exceptions/${resolvedOrderId}-${Date.now()}.${ext}`
-      const { error: upErr } = await supabase.storage
-        .from('products')
-        .upload(path, file, { upsert: true })
-      if (upErr) {
-        setError(`Could not upload photo: ${upErr.message}`)
-        return
-      }
-      const { data: pub } = supabase.storage.from('products').getPublicUrl(path)
-      setEvidencePhotoUrl(pub.publicUrl)
+      const { url } = await uploadPlatformFile({
+        file,
+        scope: 'public',
+        folder: 'delivery-exceptions',
+        fieldKey: resolvedOrderId,
+      })
+      setEvidencePhotoUrl(url)
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : 'Could not upload photo.'
+      )
     } finally {
       setUploading(false)
       e.target.value = ''

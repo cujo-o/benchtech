@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { createClient } from '@/lib/supabase/client'
+import { uploadPlatformFile } from '@/lib/uploads/uploadFile'
 import { Button } from '@/components/ui/button'
 import {
   ArrowLeft,
@@ -46,32 +46,31 @@ export default function RaiseDisputePage() {
     setError(null)
     setUploading(true)
     try {
-      const supabase = createClient()
       const uploaded: string[] = []
 
       for (const file of files.slice(0, 4)) {
-        if (file.size > 6 * 1024 * 1024) {
-          setError('Each photo must be smaller than 6MB.')
+        if (file.size > 8 * 1024 * 1024) {
+          setError('Each photo must be smaller than 8MB.')
           continue
         }
-        const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
-        const path = `disputes/${orderId}/${Date.now()}-${Math.random()
-          .toString(36)
-          .slice(2, 7)}.${ext}`
-
-        const { error: upErr } = await supabase.storage
-          .from('products')
-          .upload(path, file, { upsert: false })
-
-        if (!upErr) {
-          const { data: pub } = supabase.storage.from('products').getPublicUrl(path)
-          if (pub?.publicUrl) uploaded.push(pub.publicUrl)
+        try {
+          const { url } = await uploadPlatformFile({
+            file,
+            scope: 'public',
+            folder: 'disputes',
+            fieldKey: orderId,
+          })
+          uploaded.push(url)
+        } catch (err: unknown) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Could not upload photo.'
+          )
         }
       }
 
-      if (uploaded.length === 0) {
-        setError('Could not upload photo. You may paste a link or continue without a photo.')
-      } else {
+      if (uploaded.length > 0) {
         setEvidenceUrls((prev) => [...prev, ...uploaded].slice(0, 6))
       }
     } catch {

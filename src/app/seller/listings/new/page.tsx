@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import imageCompression from 'browser-image-compression'
 import { createClient } from '@/lib/supabase/client'
+import { uploadPlatformFile } from '@/lib/uploads/uploadFile'
 import {
   createProductListingAction,
   getMyListingBillingSummaryAction,
@@ -137,11 +138,6 @@ export default function NewSellerListingPage() {
   const isHighValue = numericPrice >= 800000
 
   async function uploadFileToStorage(file: File, folder: string): Promise<string> {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-    if (!user) throw new Error('You must be signed in to upload files.')
-
     const isImage = file.type.startsWith('image/')
     const fileToUpload = isImage
       ? await imageCompression(file, {
@@ -151,29 +147,14 @@ export default function NewSellerListingPage() {
         })
       : file
 
-    const ext = file.name.split('.').pop() || 'jpg'
-    const filePath = `${folder}/${user.id}/${Date.now()}-${Math.random()
-      .toString(36)
-      .slice(2, 7)}.${ext}`
-
-    // Try 'products' bucket first, fallback to 'product-media'
-    let bucketName = 'products'
-    const { error: firstErr } = await supabase.storage
-      .from(bucketName)
-      .upload(filePath, fileToUpload, { upsert: true })
-
-    if (firstErr) {
-      bucketName = 'product-media'
-      const { error: secondErr } = await supabase.storage
-        .from(bucketName)
-        .upload(filePath, fileToUpload, { upsert: true })
-      if (secondErr) throw secondErr
-    }
-
-    const { data: pubData } = supabase.storage
-      .from(bucketName)
-      .getPublicUrl(filePath)
-    return pubData.publicUrl
+    const scope = folder === 'product-evidence' ? 'kyc' : 'public'
+    const { url } = await uploadPlatformFile({
+      file: fileToUpload,
+      scope,
+      folder,
+      fieldKey: folder === 'product-evidence' ? 'ownership-proof' : 'photo',
+    })
+    return url
   }
 
   async function handleImageFilesChange(e: React.ChangeEvent<HTMLInputElement>) {

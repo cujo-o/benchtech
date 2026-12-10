@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import imageCompression from 'browser-image-compression'
+import { uploadPlatformFile } from '@/lib/uploads/uploadFile'
 import { createClient } from '@/lib/supabase/client'
 import { updateStoreProfile } from '@/app/seller/settings/actions'
 import { Button } from '@/components/ui/button'
@@ -98,35 +99,19 @@ export function StorefrontEditorClient({
   const isVerified = profile?.tech_trust_status === 'verified'
 
   async function uploadAsset(file: File, kind: 'banner' | 'avatar') {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-    if (!user) throw new Error('Please sign in first.')
-
     const compressed = await imageCompression(file, {
       maxSizeMB: kind === 'banner' ? 0.6 : 0.25,
       maxWidthOrHeight: kind === 'banner' ? 1600 : 600,
       useWebWorker: true,
     })
 
-    const ext = file.name.split('.').pop() || 'jpg'
-    const path = `stores/${user.id}/${kind}-${Date.now()}.${ext}`
-
-    let bucket = 'products'
-    const { error: err1 } = await supabase.storage
-      .from(bucket)
-      .upload(path, compressed, { upsert: true })
-
-    if (err1) {
-      bucket = 'product-media'
-      const { error: err2 } = await supabase.storage
-        .from(bucket)
-        .upload(path, compressed, { upsert: true })
-      if (err2) throw err2
-    }
-
-    const { data } = supabase.storage.from(bucket).getPublicUrl(path)
-    return data.publicUrl
+    const { url } = await uploadPlatformFile({
+      file: compressed,
+      scope: 'public',
+      folder: 'stores',
+      fieldKey: kind,
+    })
+    return url
   }
 
   async function handleBannerFile(e: React.ChangeEvent<HTMLInputElement>) {

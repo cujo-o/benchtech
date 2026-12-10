@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
+import { uploadPlatformFile } from '@/lib/uploads/uploadFile'
 import {
   toggleDeliveryOnlineStatusAction,
   claimDeliveryOrderAction,
@@ -118,7 +118,6 @@ export function DeliveryHubClient({
   earnings,
 }: DeliveryHubClientProps) {
   const router = useRouter()
-  const supabase = createClient()
 
   const [isOnline, setIsOnline] = useState(initialOnline)
   const [togglingOnline, setTogglingOnline] = useState(false)
@@ -183,23 +182,24 @@ export function DeliveryHubClient({
       setFeedback({ type: 'error', message: 'Please select a valid image file.' })
       return null
     }
-    if (file.size > 6 * 1024 * 1024) {
-      setFeedback({ type: 'error', message: 'Photo must be 6MB or smaller.' })
+    if (file.size > 8 * 1024 * 1024) {
+      setFeedback({ type: 'error', message: 'Photo must be 8MB or smaller.' })
       return null
     }
     setUploadingPhoto(true)
     try {
-      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
-      const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`
-      const { error: upErr } = await supabase.storage
-        .from('products')
-        .upload(path, file, { upsert: true })
-      if (upErr) {
-        setFeedback({ type: 'error', message: `Photo upload failed: ${upErr.message}` })
-        return null
-      }
-      const { data: pub } = supabase.storage.from('products').getPublicUrl(path)
-      return pub.publicUrl
+      const { url } = await uploadPlatformFile({
+        file,
+        scope: 'public',
+        folder,
+      })
+      return url
+    } catch (err: unknown) {
+      setFeedback({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Photo upload failed.',
+      })
+      return null
     } finally {
       setUploadingPhoto(false)
     }

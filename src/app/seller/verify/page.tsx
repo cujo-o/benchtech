@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { uploadPlatformFile } from '@/lib/uploads/uploadFile'
 import { submitVerification } from './actions'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -70,19 +71,20 @@ export default function SellerVerificationPage() {
     }
 
     try {
-      const ext = file.name.split('.').pop()
-      const filePath = `${user.id}/${type}-${Date.now()}.${ext}`
+      const { url } = await uploadPlatformFile({
+        file,
+        scope: 'kyc',
+        folder: 'verifications',
+        fieldKey: type,
+      })
 
-      const { error } = await supabase.storage
-        .from('vendor-documents')
-        .upload(filePath, file, { upsert: true })
-
-      if (error) throw error
-
-      if (type === 'id') setIdUploadPath(filePath)
-      if (type === 'cac') setCacUploadPath(filePath)
-    } catch (err: any) {
-      setMessage({ type: 'error', text: err.message || 'File upload failed' })
+      if (type === 'id') setIdUploadPath(url)
+      if (type === 'cac') setCacUploadPath(url)
+    } catch (err: unknown) {
+      setMessage({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'File upload failed',
+      })
     } finally {
       if (type === 'id') setUploadingId(false)
       if (type === 'cac') setUploadingCac(false)

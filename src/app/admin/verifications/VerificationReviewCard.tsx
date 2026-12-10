@@ -202,19 +202,28 @@ export function VerificationReviewCard({ item }: { item: any }) {
           { label: 'Address Proof', url: item.address_proof_url },
         ]
           .filter((doc) => Boolean(doc.url))
-          .map((doc) => (
-            <a
-              key={doc.label}
-              href={doc.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/50 text-xs font-bold text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 border border-slate-200/80 dark:border-slate-700 transition"
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span>{doc.label}</span>
-              <ExternalLink className="w-3 h-3 opacity-60" />
-            </a>
-          ))}
+          .map((doc) => {
+            const rawUrl = String(doc.url || '').trim()
+            const href =
+              rawUrl.startsWith('http://') ||
+              rawUrl.startsWith('https://') ||
+              rawUrl.startsWith('/api/')
+                ? rawUrl
+                : `/api/uploads/kyc?path=${encodeURIComponent(rawUrl)}`
+            return (
+              <a
+                key={doc.label}
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/50 text-xs font-bold text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 border border-slate-200/80 dark:border-slate-700 transition"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>{doc.label}</span>
+                <ExternalLink className="w-3 h-3 opacity-60" />
+              </a>
+            )
+          })}
       </div>
 
       {/* Feedback Input Drawer (When Requesting Action or Rejecting) */}

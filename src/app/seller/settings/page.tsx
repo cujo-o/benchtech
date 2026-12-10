@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import imageCompression from 'browser-image-compression'
+import { uploadPlatformFile } from '@/lib/uploads/uploadFile'
 import { useTheme } from 'next-themes'
 import { createClient } from '@/lib/supabase/client'
 import { updateStoreProfile } from './actions'
@@ -99,36 +100,19 @@ export default function StoreSettingsPage() {
     file: File,
     type: 'avatar' | 'banner'
   ): Promise<string> {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-    if (!user) throw new Error('Not authenticated')
-
     const compressed = await imageCompression(file, {
       maxSizeMB: type === 'banner' ? 0.6 : 0.25,
       maxWidthOrHeight: type === 'banner' ? 1600 : 600,
       useWebWorker: true,
     })
 
-    const ext = file.name.split('.').pop() || 'jpg'
-    const filePath = `stores/${user.id}/${type}-${Date.now()}.${ext}`
-
-    // Try 'products' bucket first, fallback to 'product-media'
-    let bucketName = 'products'
-    const { error: firstErr } = await supabase.storage
-      .from(bucketName)
-      .upload(filePath, compressed, { upsert: true })
-
-    if (firstErr) {
-      bucketName = 'product-media'
-      const { error: secondErr } = await supabase.storage
-        .from(bucketName)
-        .upload(filePath, compressed, { upsert: true })
-      if (secondErr) throw secondErr
-    }
-
-    const { data } = supabase.storage.from(bucketName).getPublicUrl(filePath)
-    return data.publicUrl
+    const { url } = await uploadPlatformFile({
+      file: compressed,
+      scope: 'public',
+      folder: 'stores',
+      fieldKey: type,
+    })
+    return url
   }
 
   async function handleAvatarChange(e: React.ChangeEvent<HTMLInputElement>) {

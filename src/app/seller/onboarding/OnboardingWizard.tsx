@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
+import { uploadPlatformFile } from '@/lib/uploads/uploadFile'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { NIGERIAN_BANKS } from '@/lib/verification/provider'
@@ -166,8 +166,6 @@ export function OnboardingWizard({
   const [bankVerifying, setBankVerifying] = useState<boolean>(false)
   const [confirmedDeclaration, setConfirmedDeclaration] = useState<boolean>(false)
 
-  const supabase = createClient()
-
   const handleFileUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
     fieldKey: string,
@@ -180,21 +178,22 @@ export function OnboardingWizard({
     setErrorMsg(null)
 
     try {
-      const ext = file.name.split('.').pop() || 'jpg'
-      const filePath = `verifications/${user.id}/${fieldKey}-${Date.now()}.${ext}`
-
-      const { error: uploadError } = await supabase.storage
-        .from('products')
-        .upload(filePath, file, { upsert: true })
-
-      if (uploadError) throw uploadError
-
-      const { data: publicUrlData } = supabase.storage.from('products').getPublicUrl(filePath)
-      setter(publicUrlData.publicUrl)
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'File upload failed. Please try another file.')
+      const { url } = await uploadPlatformFile({
+        file,
+        scope: 'kyc',
+        folder: 'verifications',
+        fieldKey,
+      })
+      setter(url)
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'File upload failed. Please try another file.'
+      )
     } finally {
       setUploadingField(null)
+      e.target.value = ''
     }
   }
 
