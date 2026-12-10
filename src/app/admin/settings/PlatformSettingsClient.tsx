@@ -19,6 +19,7 @@ interface PlatformSettingsProps {
     standardCommission: number
     proCommission: number
     adSaleFee: number
+    extraListingFeeNaira: number
     inspectionDays: number
     highValueThreshold: number
     minWithdrawalAmount: number
@@ -111,7 +112,7 @@ export function PlatformSettingsClient({
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
             <div>
               <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
                 Standard Seller Commission (%)
@@ -129,7 +130,7 @@ export function PlatformSettingsClient({
 
             <div>
               <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
-                Pro Seller Commission (%)
+                Pro &amp; Pro Max Commission (%)
               </label>
               <input
                 type="number"
@@ -155,6 +156,24 @@ export function PlatformSettingsClient({
                 defaultValue={initialSettings.adSaleFee}
                 className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold"
               />
+            </div>
+
+            <div>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
+                Extra Listing Fee (₦ / listing)
+              </label>
+              <input
+                type="number"
+                step="50"
+                min="0"
+                max="5000"
+                name="extraListingFeeNaira"
+                defaultValue={initialSettings.extraListingFeeNaira}
+                className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold"
+              />
+              <p className="text-[10px] text-slate-400 mt-1">
+                Recommended ₦250–₦300 after gifted credits are used.
+              </p>
             </div>
           </div>
         </div>

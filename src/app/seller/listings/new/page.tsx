@@ -1,11 +1,17 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import imageCompression from 'browser-image-compression'
 import { createClient } from '@/lib/supabase/client'
-import { createProductListingAction } from '../actions'
+import {
+  createProductListingAction,
+  getMyListingBillingSummaryAction,
+} from '../actions'
+import type { SellerListingBillingSummary } from '@/lib/seller/listingBilling'
+import { AddFundsModal } from '@/components/ads/AddFundsModal'
+import { BuyListingPackModal } from '@/components/seller/BuyListingPackModal'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -23,6 +29,8 @@ import {
   Headphones,
   Cpu,
   FileText,
+  Gift,
+  Wallet,
 } from 'lucide-react'
 
 type CategoryKey =
@@ -90,6 +98,40 @@ export default function NewSellerListingPage() {
   const [uploadingImages, setUploadingImages] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [billing, setBilling] = useState<SellerListingBillingSummary | null>(null)
+  const [sellerEmail, setSellerEmail] = useState<string>('')
+  const [paymentNotice, setPaymentNotice] = useState<string | null>(null)
+
+  const refreshBilling = useCallback(async () => {
+    const summary = await getMyListingBillingSummaryAction()
+    if (summary) setBilling(summary)
+  }, [])
+
+  useEffect(() => {
+    refreshBilling()
+    supabase.auth.getUser().then(({ data }) => {
+      if (data.user?.email) setSellerEmail(data.user.email)
+    })
+
+    const urlParams = new URLSearchParams(window.location.search)
+    const ref = urlParams.get('reference') || urlParams.get('trxref')
+    if (ref) {
+      fetch(`/api/checkout/paystack/verify?reference=${encodeURIComponent(ref)}`)
+        .then(async (res) => {
+          const data = await res.json()
+          if (res.ok && data.verified) {
+            setPaymentNotice(
+              data.purpose === 'listing_credit_pack'
+                ? `${data.creditedAmount || ''} listing credits added to your account.`
+                : 'Seller Wallet topped up! You can publish immediately.'
+            )
+            window.history.replaceState({}, '', '/seller/listings/new')
+            await refreshBilling()
+          }
+        })
+        .catch(() => {})
+    }
+  }, [refreshBilling, supabase])
 
   const numericPrice = Number(price) || 0
   const isHighValue = numericPrice >= 800000
@@ -266,6 +308,61 @@ export default function NewSellerListingPage() {
           <span>Per-Product Verification Active</span>
         </Badge>
       </div>
+
+      {paymentNotice && (
+        <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-bold text-emerald-800 dark:text-emerald-200 flex items-center gap-2.5">
+          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+          <span>{paymentNotice}</span>
+        </div>
+      )}
+
+      {/* Unlimited Listing Credits & Pay-Per-Listing Bar */}
+      {billing && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-4 text-xs">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <Gift className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="font-black text-slate-900 dark:text-white">
+                  {billing.remainingFreeCredits} Gifted Listing{billing.remainingFreeCredits === 1 ? '' : 's'} Left
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {billing.tierName} ({billing.tierGiftedCredits} included
+                  {billing.adminGiftedCredits > 0 ? ` + ${billing.adminGiftedCredits} gifted` : ''}
+                  {billing.purchasedPackCredits > 0 ? ` + ${billing.purchasedPackCredits} pack` : ''})
+                </p>
+              </div>
+            </div>
+
+            <div className="h-8 w-px bg-slate-200 dark:bg-slate-800 hidden sm:block" />
+
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                <Wallet className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="font-black text-slate-900 dark:text-white">
+                  Wallet: ₦{billing.walletBalanceNaira.toLocaleString()}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Unlimited extra listings at ₦{billing.extraListingFeeNaira.toLocaleString()}/listing
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <BuyListingPackModal
+              unitFeeNaira={billing.extraListingFeeNaira}
+              userEmail={sellerEmail}
+              buttonLabel="Buy Listing Pack"
+            />
+            <AddFundsModal currentBalance={billing.walletBalanceNaira.toLocaleString()} />
+          </div>
+        </div>
+      )}
 
       {error && (
         <div className="p-4 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs font-semibold text-red-700 dark:text-red-300 flex items-center gap-2.5">
@@ -796,8 +893,14 @@ export default function NewSellerListingPage() {
           </div>
 
           <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
-            <p className="text-[11px] text-slate-400">
-              Your verified seller status is already active — no additional identity documents required.
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              {billing
+                ? billing.nextListingCostNaira === 0
+                  ? 'This listing will use 1 complimentary gifted listing credit (₦0 charged).'
+                  : billing.canPublishNextListing
+                  ? `This listing will auto-deduct ₦${billing.nextListingCostNaira.toLocaleString()} from your Seller Wallet (balance: ₦${billing.walletBalanceNaira.toLocaleString()}).`
+                  : `Top up your Seller Wallet with at least ₦${billing.nextListingCostNaira.toLocaleString()} above to publish this extra listing.`
+                : 'Unlimited listings supported — gifted credits are used first before wallet billing.'}
             </p>
             <Button
               type="submit"
@@ -809,8 +912,12 @@ export default function NewSellerListingPage() {
                   <Loader2 className="w-4 h-4 animate-spin" />
                   <span>Publishing Listing...</span>
                 </>
+              ) : billing && billing.nextListingCostNaira > 0 ? (
+                <span>
+                  Publish Listing (₦{billing.nextListingCostNaira.toLocaleString()} from Wallet)
+                </span>
               ) : (
-                <span>Publish Product Listing</span>
+                <span>Publish Listing (Gifted Credit — ₦0)</span>
               )}
             </Button>
           </div>

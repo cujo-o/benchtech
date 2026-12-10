@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { getAdminDb } from '@/lib/supabase/admin'
+import { ProGate } from '@/components/seller/ProGate'
 import type { SellerTeamMember, SellerBranch } from '@/app/seller/proActions'
 import type { TeamPermissionKey } from '@/lib/seller/proConstants'
 import { TeamManagementClient } from './TeamManagementClient'
@@ -24,7 +25,7 @@ export default async function SellerTeamPage() {
   const [{ data: profile }, { data: events }] = await Promise.all([
     adminDb
       .from('profiles')
-      .select('business_name, full_name')
+      .select('*')
       .eq('id', user.id)
       .maybeSingle(),
     adminDb
@@ -94,25 +95,32 @@ export default async function SellerTeamPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs">
-        <div className="flex items-center gap-2">
-          <Users className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white">
-            Seller Team &amp; Role Permissions
-          </h1>
+    <ProGate
+      profile={profile as Record<string, unknown> | null}
+      requiredTier="pro_max"
+      featureTitle="Seller Team & Role Permissions"
+      featureDescription="Delegate catalog, order dispatch, inventory, and customer support across staff accounts with branch scoping and audit trails on Seller Pro Max."
+    >
+      <div className="space-y-6">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs">
+          <div className="flex items-center gap-2">
+            <Users className="w-5 h-5 text-purple-600 dark:text-purple-400" />
+            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white">
+              Seller Team &amp; Role Permissions
+            </h1>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Delegate store operations securely with individual accounts, branch scoping, backend permission enforcement, and a full activity audit log.
+          </p>
         </div>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-          Delegate store operations securely with individual accounts, branch scoping, backend permission enforcement, and a full activity audit log.
-        </p>
-      </div>
 
-      <TeamManagementClient
-        members={members}
-        branches={branches}
-        activityLogs={activityLogs}
-        ownerName={profile?.business_name || profile?.full_name || 'Primary Owner'}
-      />
-    </div>
+        <TeamManagementClient
+          members={members}
+          branches={branches}
+          activityLogs={activityLogs}
+          ownerName={profile?.business_name || profile?.full_name || 'Primary Owner'}
+        />
+      </div>
+    </ProGate>
   )
 }

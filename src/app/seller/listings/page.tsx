@@ -1,6 +1,8 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { getSellerListingBillingSummary } from '@/lib/seller/listingBilling'
+import { BuyListingPackModal } from '@/components/seller/BuyListingPackModal'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { toggleSellerListingStatus } from './actions'
@@ -15,6 +17,8 @@ import {
   Eye,
   Edit3,
   ExternalLink,
+  Gift,
+  Wallet,
 } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'
@@ -50,11 +54,14 @@ export default async function SellerListingsPage({
     redirect('/login?next=/seller/listings')
   }
 
-  const { data: products } = await supabase
-    .from('products')
-    .select('*')
-    .eq('seller_id', user.id)
-    .order('created_at', { ascending: false })
+  const [{ data: products }, billing] = await Promise.all([
+    supabase
+      .from('products')
+      .select('*')
+      .eq('seller_id', user.id)
+      .order('created_at', { ascending: false }),
+    getSellerListingBillingSummary(user.id),
+  ])
 
   const allListings = products || []
 
@@ -87,6 +94,47 @@ export default async function SellerListingsPage({
             <span>Add New Listing</span>
           </Button>
         </Link>
+      </div>
+
+      {/* Gifted Credits & Unlimited Pay-Per-Listing Strip */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-4 text-xs">
+          <div className="flex items-center gap-2">
+            <Gift className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span className="font-bold text-slate-900 dark:text-white">
+              {billing.remainingFreeCredits} Gifted Free Listing{billing.remainingFreeCredits === 1 ? '' : 's'} Left
+            </span>
+            <span className="text-slate-400">
+              ({billing.tierName} • {billing.totalGiftedAndPackCredits} total granted)
+            </span>
+          </div>
+          <span className="text-slate-300 dark:text-slate-700 hidden sm:inline">|</span>
+          <div className="flex items-center gap-2">
+            <Wallet className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+            <span className="font-bold text-slate-900 dark:text-white">
+              Wallet: ₦{billing.walletBalanceNaira.toLocaleString()}
+            </span>
+            <span className="text-slate-400">
+              • Unlimited extra listings at ₦{billing.extraListingFeeNaira.toLocaleString()}/listing
+            </span>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <BuyListingPackModal
+            unitFeeNaira={billing.extraListingFeeNaira}
+            userEmail={user.email || ''}
+            buttonLabel="Buy Listing Pack"
+          />
+          <Link href="/seller/wallet">
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs font-bold h-10 px-3.5 rounded-xl border-slate-200 dark:border-slate-700 cursor-pointer"
+            >
+              Top Up Wallet
+            </Button>
+          </Link>
+        </div>
       </div>
 
       {/* Filter Tabs */}

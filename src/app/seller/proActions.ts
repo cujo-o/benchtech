@@ -2,7 +2,11 @@
 
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
-import { getAdminDb } from '@/lib/supabase/admin'
+import {
+  getAdminDb,
+  isProMaxSellerProfile,
+  isProSellerProfile,
+} from '@/lib/supabase/admin'
 import {
   PREDEFINED_ROLES,
   type TeamPermissionKey,
@@ -71,7 +75,10 @@ export interface ScheduledPromotion {
  * Backend RBAC verification helper (Spec §2 & §3).
  * Primary store owner always has full access; delegated team accounts are enforced strictly server-side.
  */
-async function assertSellerStoreAccess(requiredPermission?: TeamPermissionKey) {
+async function assertSellerStoreAccess(
+  requiredPermission?: TeamPermissionKey,
+  requiredTier?: 'pro' | 'pro_max'
+) {
   const supabase = await createClient()
   const {
     data: { user },
@@ -82,7 +89,9 @@ async function assertSellerStoreAccess(requiredPermission?: TeamPermissionKey) {
 
   const { data: profile } = await adminDb
     .from('profiles')
-    .select('id, email, full_name, business_name, role, roles, is_seller, is_admin')
+    .select(
+      'id, email, full_name, business_name, role, roles, is_seller, is_admin, seller_plan, subscription_tier, subscription_plan'
+    )
     .eq('id', user.id)
     .maybeSingle()
 
@@ -98,6 +107,12 @@ async function assertSellerStoreAccess(requiredPermission?: TeamPermissionKey) {
       (profile.roles.includes('seller') || profile.roles.includes('admin')))
 
   if (isOwner) {
+    if (requiredTier === 'pro_max' && !isProMaxSellerProfile(profile)) {
+      throw new Error('This feature requires an active Seller Pro Max subscription.')
+    }
+    if (requiredTier === 'pro' && !isProSellerProfile(profile)) {
+      throw new Error('This feature requires an active Seller Pro or Pro Max subscription.')
+    }
     return {
       user,
       profile,
@@ -176,7 +191,7 @@ export async function inviteTeamMemberAction(input: {
 }): Promise<{ success?: boolean; error?: string }> {
   try {
     const { user, profile, adminDb, storeOwnerId, isStoreOwner } =
-      await assertSellerStoreAccess()
+      await assertSellerStoreAccess(undefined, 'pro_max')
     if (!isStoreOwner) {
       return { error: 'Only the primary store owner can invite or manage team members.' }
     }
@@ -234,7 +249,7 @@ export async function updateTeamMemberAction(input: {
 }): Promise<{ success?: boolean; error?: string }> {
   try {
     const { user, profile, adminDb, storeOwnerId, isStoreOwner } =
-      await assertSellerStoreAccess()
+      await assertSellerStoreAccess(undefined, 'pro_max')
     if (!isStoreOwner) {
       return { error: 'Only the primary store owner can update team access.' }
     }
@@ -299,7 +314,7 @@ export async function saveBranchAction(input: {
 }): Promise<{ success?: boolean; error?: string }> {
   try {
     const { user, profile, adminDb, storeOwnerId } =
-      await assertSellerStoreAccess('manage_inventory')
+      await assertSellerStoreAccess('manage_inventory', 'pro_max')
 
     if (!input.name.trim() || !input.address.trim()) {
       return { error: 'Branch name and physical address are required.' }
@@ -380,7 +395,7 @@ export async function updateBranchStockAction(input: {
 }): Promise<{ success?: boolean; error?: string }> {
   try {
     const { user, profile, adminDb, storeOwnerId } =
-      await assertSellerStoreAccess('manage_inventory')
+      await assertSellerStoreAccess('manage_inventory', 'pro_max')
 
     const { data: branchEv } = await adminDb
       .from('audit_events')
@@ -437,7 +452,7 @@ export async function initiateStockTransferAction(input: {
 }): Promise<{ success?: boolean; error?: string }> {
   try {
     const { user, profile, adminDb, storeOwnerId } =
-      await assertSellerStoreAccess('manage_inventory')
+      await assertSellerStoreAccess('manage_inventory', 'pro_max')
 
     if (!input.fromBranchId || !input.toBranchId || input.fromBranchId === input.toBranchId) {
       return { error: 'Select two distinct branches for a stock transfer.' }
@@ -506,7 +521,7 @@ export async function confirmStockTransferReceiptAction(
 ): Promise<{ success?: boolean; error?: string }> {
   try {
     const { user, profile, adminDb, storeOwnerId } =
-      await assertSellerStoreAccess('manage_inventory')
+      await assertSellerStoreAccess('manage_inventory', 'pro_max')
 
     const { data: transferEv } = await adminDb
       .from('audit_events')
@@ -609,7 +624,7 @@ export async function assignOrderToBranchAction(
 ): Promise<{ success?: boolean; error?: string }> {
   try {
     const { user, profile, adminDb, storeOwnerId } =
-      await assertSellerStoreAccess('manage_orders')
+      await assertSellerStoreAccess('manage_orders', 'pro_max')
 
     const { data: order } = await adminDb
       .from('orders')

@@ -25,6 +25,7 @@ import {
   ExternalLink,
   Layers,
   Activity,
+  Lock,
 } from 'lucide-react'
 
 interface Props {
@@ -32,6 +33,7 @@ interface Props {
   qualityByProduct: Record<string, ListingQualityAssessment>
   funnelByProduct: Record<string, FunnelDiagnosis>
   abTests: ListingAbTest[]
+  isProMax: boolean
   initialProductId?: string
 }
 
@@ -48,6 +50,7 @@ export function ListingOptimiserClient({
   qualityByProduct,
   funnelByProduct,
   abTests,
+  isProMax,
   initialProductId,
 }: Props) {
   const router = useRouter()
@@ -521,175 +524,217 @@ export function ListingOptimiserClient({
               </Button>
             </form>
 
-            {/* Traffic-Gated A/B Testing (5 cols) */}
+            {/* Traffic-Gated A/B Testing (5 cols — Pro Max Exclusive) */}
             <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 space-y-4 text-xs">
-              <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
-                <FlaskConical className="w-4 h-4 text-purple-600" />
-                <div>
-                  <h2 className="font-black text-sm">Controlled Title A/B Testing</h2>
-                  <p className="text-[11px] text-slate-400">
-                    Single-variable test with traffic guardrail (requires ≥ 30 views for reliable interpretation).
-                  </p>
+              <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+                <div className="flex items-center gap-2">
+                  <FlaskConical className="w-4 h-4 text-purple-600" />
+                  <div>
+                    <h2 className="font-black text-sm">Controlled Title A/B Testing</h2>
+                    <p className="text-[11px] text-slate-400">
+                      Single-variable test with traffic guardrail (requires ≥ 30 views for reliable interpretation).
+                    </p>
+                  </div>
                 </div>
+                <Badge className="bg-purple-600 text-white text-[9px] font-black uppercase shrink-0">
+                  Pro Max
+                </Badge>
               </div>
 
-              {Number(selectedProduct.views_count || 0) < 30 && (
-                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-[11px] text-amber-800 dark:text-amber-300">
-                  Traffic guardrail notice: This listing currently has{' '}
-                  <strong>{selectedProduct.views_count || 0}</strong> view(s). You can log a variant now, but avoid declaring a winner until at least 30+ views per variant are recorded.
-                </div>
-              )}
-
-              <form onSubmit={handleCreateAbTest} className="space-y-3">
-                <div>
-                  <span className="text-[10px] font-bold uppercase text-slate-400 block">
-                    Variant A (Current Control)
-                  </span>
-                  <p className="font-semibold text-slate-700 dark:text-slate-300 mt-0.5">
-                    {selectedProduct.title}
+              {!isProMax ? (
+                <div className="p-5 rounded-2xl bg-purple-50/50 dark:bg-purple-950/20 border border-purple-200/80 dark:border-purple-900/60 space-y-3 text-center">
+                  <Lock className="w-5 h-5 text-purple-600 dark:text-purple-400 mx-auto" />
+                  <p className="font-black text-xs text-slate-900 dark:text-white">
+                    Controlled A/B Testing is exclusive to Seller Pro Max
                   </p>
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Variant B (Alternative Title)
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={abVariantB}
-                    onChange={(e) => setAbVariantB(e.target.value)}
-                    placeholder="Test a clearer spec-first title..."
-                    className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
-                  />
-                </div>
-                {abFeedback && (
-                  <p className="text-emerald-700 dark:text-emerald-400 font-semibold">
-                    {abFeedback}
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Run controlled headline experiments with traffic guardrails and batch-approve listing optimisations across your store.
                   </p>
-                )}
-                <Button
-                  type="submit"
-                  disabled={creatingAb}
-                  className="w-full h-10 bg-slate-950 dark:bg-purple-600 text-white rounded-xl text-xs font-bold cursor-pointer"
-                >
-                  {creatingAb ? 'Creating...' : 'Start Controlled A/B Test'}
-                </Button>
-              </form>
-
-              {abTests.length > 0 && (
-                <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                  {abTests.slice(0, 4).map((t) => (
-                    <div
-                      key={t.id}
-                      className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold truncate">{t.productTitle}</span>
-                        <Badge className="text-[9px] uppercase">{t.status}</Badge>
-                      </div>
-                      <p className="text-[11px] text-slate-500">
-                        <strong>B:</strong> {t.variantB}
-                      </p>
-                      {t.status === 'running' && (
-                        <div className="flex gap-2">
-                          <Button
-                            type="button"
-                            size="xs"
-                            onClick={async () => {
-                              await resolveListingAbTestAction(t.id, 'approved_b')
-                              router.refresh()
-                            }}
-                            className="bg-emerald-600 text-white text-[10px] rounded-lg cursor-pointer"
-                          >
-                            Adopt Variant B
-                          </Button>
-                          <Button
-                            type="button"
-                            size="xs"
-                            variant="outline"
-                            onClick={async () => {
-                              await resolveListingAbTestAction(t.id, 'kept_a')
-                              router.refresh()
-                            }}
-                            className="text-[10px] rounded-lg cursor-pointer"
-                          >
-                            Keep A
-                          </Button>
-                        </div>
-                      )}
+                  <Link href="/seller/subscription" className="inline-block">
+                    <Button size="sm" className="bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-xl h-9 px-4 cursor-pointer">
+                      Upgrade to Pro Max &rarr;
+                    </Button>
+                  </Link>
+                </div>
+              ) : (
+                <>
+                  {Number(selectedProduct.views_count || 0) < 30 && (
+                    <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-[11px] text-amber-800 dark:text-amber-300">
+                      Traffic guardrail notice: This listing currently has{' '}
+                      <strong>{selectedProduct.views_count || 0}</strong> view(s). You can log a variant now, but avoid declaring a winner until at least 30+ views per variant are recorded.
                     </div>
-                  ))}
-                </div>
+                  )}
+
+                  <form onSubmit={handleCreateAbTest} className="space-y-3">
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                        Variant A (Current Control)
+                      </span>
+                      <p className="font-semibold text-slate-700 dark:text-slate-300 mt-0.5">
+                        {selectedProduct.title}
+                      </p>
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Variant B (Alternative Title)
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={abVariantB}
+                        onChange={(e) => setAbVariantB(e.target.value)}
+                        placeholder="Test a clearer spec-first title..."
+                        className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                      />
+                    </div>
+                    {abFeedback && (
+                      <p className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                        {abFeedback}
+                      </p>
+                    )}
+                    <Button
+                      type="submit"
+                      disabled={creatingAb}
+                      className="w-full h-10 bg-slate-950 dark:bg-purple-600 text-white rounded-xl text-xs font-bold cursor-pointer"
+                    >
+                      {creatingAb ? 'Creating...' : 'Start Controlled A/B Test'}
+                    </Button>
+                  </form>
+
+                  {abTests.length > 0 && (
+                    <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      {abTests.slice(0, 4).map((t) => (
+                        <div
+                          key={t.id}
+                          className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold truncate">{t.productTitle}</span>
+                            <Badge className="text-[9px] uppercase">{t.status}</Badge>
+                          </div>
+                          <p className="text-[11px] text-slate-500">
+                            <strong>B:</strong> {t.variantB}
+                          </p>
+                          {t.status === 'running' && (
+                            <div className="flex gap-2">
+                              <Button
+                                type="button"
+                                size="xs"
+                                onClick={async () => {
+                                  await resolveListingAbTestAction(t.id, 'approved_b')
+                                  router.refresh()
+                                }}
+                                className="bg-emerald-600 text-white text-[10px] rounded-lg cursor-pointer"
+                              >
+                                Adopt Variant B
+                              </Button>
+                              <Button
+                                type="button"
+                                size="xs"
+                                variant="outline"
+                                onClick={async () => {
+                                  await resolveListingAbTestAction(t.id, 'kept_a')
+                                  router.refresh()
+                                }}
+                                className="text-[10px] rounded-lg cursor-pointer"
+                              >
+                                Keep A
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>
 
-          {/* 4. Bulk Optimisation Preview & Batch Approval */}
+          {/* 4. Bulk Optimisation Preview & Batch Approval (Pro Max Exclusive) */}
           {bulkCandidates.length > 0 && (
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 space-y-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
                 <div className="flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-blue-600" />
+                  <Layers className="w-4 h-4 text-purple-600" />
                   <div>
-                    <h2 className="font-black text-sm">
-                      Bulk Listing Optimisation ({bulkCandidates.length} eligible)
-                    </h2>
+                    <div className="flex items-center gap-2">
+                      <h2 className="font-black text-sm">
+                        Bulk Listing Optimisation ({bulkCandidates.length} eligible)
+                      </h2>
+                      <Badge className="bg-purple-600 text-white text-[9px] font-black uppercase">
+                        Pro Max
+                      </Badge>
+                    </div>
                     <p className="text-[11px] text-slate-400">
                       Review proposed structured titles before approving in batch. Previous content is preserved in the audit log.
                     </p>
                   </div>
                 </div>
-                <Button
-                  type="button"
-                  disabled={runningBulk || bulkSelectedIds.length === 0}
-                  onClick={handleBulkApprove}
-                  className="bg-blue-600 hover:bg-blue-700 text-white h-9 px-4 rounded-xl text-xs font-bold cursor-pointer"
-                >
-                  {runningBulk
-                    ? 'Publishing...'
-                    : `Approve Selected (${bulkSelectedIds.length})`}
-                </Button>
+                {isProMax ? (
+                  <Button
+                    type="button"
+                    disabled={runningBulk || bulkSelectedIds.length === 0}
+                    onClick={handleBulkApprove}
+                    className="bg-blue-600 hover:bg-blue-700 text-white h-9 px-4 rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    {runningBulk
+                      ? 'Publishing...'
+                      : `Approve Selected (${bulkSelectedIds.length})`}
+                  </Button>
+                ) : (
+                  <Link href="/seller/subscription">
+                    <Button
+                      size="sm"
+                      className="bg-purple-600 hover:bg-purple-700 text-white h-9 px-4 rounded-xl text-xs font-bold cursor-pointer"
+                    >
+                      Unlock with Pro Max &rarr;
+                    </Button>
+                  </Link>
+                )}
               </div>
 
-              {bulkMessage && (
+              {isProMax && bulkMessage && (
                 <p className="text-emerald-700 dark:text-emerald-400 font-semibold">
                   {bulkMessage}
                 </p>
               )}
 
-              <div className="space-y-2">
-                {bulkCandidates.slice(0, 10).map((p) => {
-                  const q = qualityByProduct[p.id]
-                  const checked = bulkSelectedIds.includes(p.id)
-                  return (
-                    <label
-                      key={p.id}
-                      className="flex items-start gap-3 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 cursor-pointer"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() =>
-                          setBulkSelectedIds((prev) =>
-                            checked
-                              ? prev.filter((id) => id !== p.id)
-                              : [...prev, p.id]
-                          )
-                        }
-                        className="mt-1"
-                      />
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <p className="text-slate-500 line-through truncate">
-                          Current: {p.title}
-                        </p>
-                        <p className="font-bold text-slate-900 dark:text-white">
-                          Proposed: {q.suggestedTitle}
-                        </p>
-                      </div>
-                    </label>
-                  )
-                })}
-              </div>
+              {isProMax && (
+                <div className="space-y-2">
+                  {bulkCandidates.slice(0, 10).map((p) => {
+                    const q = qualityByProduct[p.id]
+                    const checked = bulkSelectedIds.includes(p.id)
+                    return (
+                      <label
+                        key={p.id}
+                        className="flex items-start gap-3 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setBulkSelectedIds((prev) =>
+                              checked
+                                ? prev.filter((id) => id !== p.id)
+                                : [...prev, p.id]
+                            )
+                          }
+                          className="mt-1"
+                        />
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <p className="text-slate-500 line-through truncate">
+                            Current: {p.title}
+                          </p>
+                          <p className="font-bold text-slate-900 dark:text-white">
+                            Proposed: {q.suggestedTitle}
+                          </p>
+                        </div>
+                      </label>
+                    )
+                  })}
+                </div>
+              )}
             </div>
           )}
         </>

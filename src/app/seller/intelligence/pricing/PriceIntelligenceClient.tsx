@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
   saveProductCostModelAction,
@@ -22,6 +23,7 @@ import {
   CheckCircle2,
   Sliders,
   Package,
+  Lock,
 } from 'lucide-react'
 
 interface Props {
@@ -30,6 +32,7 @@ interface Props {
   costModelsMap: Record<string, CostModelRecord>
   priceAlerts: PriceAlertRule[]
   commissionRate: number
+  isProMax: boolean
   initialProductId?: string
 }
 
@@ -39,6 +42,7 @@ export function PriceIntelligenceClient({
   costModelsMap,
   priceAlerts,
   commissionRate,
+  isProMax,
   initialProductId,
 }: Props) {
   const router = useRouter()
@@ -525,72 +529,100 @@ export function PriceIntelligenceClient({
             </Button>
           </form>
 
-          {/* Pricing Scenario Simulator (6 cols) */}
+          {/* Pricing Scenario Simulator (6 cols — Pro Max Exclusive) */}
           <div className="lg:col-span-6 space-y-5">
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 space-y-4 text-xs">
-              <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
-                <Sliders className="w-4 h-4 text-purple-600" />
-                <div>
-                  <h2 className="font-black text-sm text-slate-900 dark:text-white">
-                    Pricing Scenario Simulator
-                  </h2>
-                  <p className="text-[11px] text-slate-400">
-                    Test alternative prices with live {commissionRate}% variable fee recalculation. Does not edit your live price.
-                  </p>
+              <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+                <div className="flex items-center gap-2">
+                  <Sliders className="w-4 h-4 text-purple-600" />
+                  <div>
+                    <h2 className="font-black text-sm text-slate-900 dark:text-white">
+                      Pricing Scenario Simulator
+                    </h2>
+                    <p className="text-[11px] text-slate-400">
+                      Test alternative prices with live {commissionRate}% variable fee recalculation. Does not edit your live price.
+                    </p>
+                  </div>
                 </div>
+                <Badge className="bg-purple-600 text-white text-[9px] font-black uppercase shrink-0">
+                  Pro Max
+                </Badge>
               </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-100 dark:border-slate-800 text-[10px] uppercase text-slate-400">
-                      <th className="py-2 pr-2">Scenario</th>
-                      <th className="py-2 px-2">Price</th>
-                      <th className="py-2 px-2">Fee ({commissionRate}%)</th>
-                      <th className="py-2 px-2">Est. Contribution</th>
-                      <th className="py-2 pl-2">vs Median</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {scenarios.map((s) => (
-                      <tr key={s.label}>
-                        <td className="py-2.5 pr-2 font-bold text-slate-900 dark:text-white">
-                          {s.label}
-                        </td>
-                        <td className="py-2.5 px-2 font-mono font-bold">
-                          ₦{s.price.toLocaleString()}
-                        </td>
-                        <td className="py-2.5 px-2 text-slate-500">
-                          ₦{s.fee.toLocaleString()}
-                        </td>
-                        <td
-                          className={`py-2.5 px-2 font-black ${
-                            s.contribution >= 0
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-red-600'
-                          }`}
-                        >
-                          ₦{s.contribution.toLocaleString()} ({s.grossMarginPct}%)
-                        </td>
-                        <td className="py-2.5 pl-2 text-slate-500">
-                          {s.deltaVsMedian !== null
-                            ? `${s.deltaVsMedian > 0 ? '+' : ''}${s.deltaVsMedian}%`
-                            : 'N/A'}
-                        </td>
+              {!isProMax ? (
+                <div className="p-5 rounded-2xl bg-purple-50/50 dark:bg-purple-950/20 border border-purple-200/80 dark:border-purple-900/60 space-y-3 text-center">
+                  <Lock className="w-5 h-5 text-purple-600 dark:text-purple-400 mx-auto" />
+                  <p className="font-black text-xs text-slate-900 dark:text-white">
+                    Unlock Multi-Scenario Price Simulation on Seller Pro Max
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Compare market-median, margin-floor, and competitive pricing scenarios side-by-side plus unlimited price movement alerts.
+                  </p>
+                  <Link href="/seller/subscription" className="inline-block">
+                    <Button size="sm" className="bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-xl h-9 px-4 cursor-pointer">
+                      Upgrade to Pro Max &rarr;
+                    </Button>
+                  </Link>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-100 dark:border-slate-800 text-[10px] uppercase text-slate-400">
+                        <th className="py-2 pr-2">Scenario</th>
+                        <th className="py-2 px-2">Price</th>
+                        <th className="py-2 px-2">Fee ({commissionRate}%)</th>
+                        <th className="py-2 px-2">Est. Contribution</th>
+                        <th className="py-2 pl-2">vs Median</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {scenarios.map((s) => (
+                        <tr key={s.label}>
+                          <td className="py-2.5 pr-2 font-bold text-slate-900 dark:text-white">
+                            {s.label}
+                          </td>
+                          <td className="py-2.5 px-2 font-mono font-bold">
+                            ₦{s.price.toLocaleString()}
+                          </td>
+                          <td className="py-2.5 px-2 text-slate-500">
+                            ₦{s.fee.toLocaleString()}
+                          </td>
+                          <td
+                            className={`py-2.5 px-2 font-black ${
+                              s.contribution >= 0
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-red-600'
+                            }`}
+                          >
+                            ₦{s.contribution.toLocaleString()} ({s.grossMarginPct}%)
+                          </td>
+                          <td className="py-2.5 pl-2 text-slate-500">
+                            {s.deltaVsMedian !== null
+                              ? `${s.deltaVsMedian > 0 ? '+' : ''}${s.deltaVsMedian}%`
+                              : 'N/A'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
 
             {/* 3. Configurable Price Movement Alerts */}
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 space-y-4 text-xs">
-              <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
-                <Bell className="w-4 h-4 text-amber-600" />
-                <h2 className="font-black text-sm text-slate-900 dark:text-white">
-                  Price Movement Alert Rules ({priceAlerts.length})
-                </h2>
+              <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+                <div className="flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-amber-600" />
+                  <h2 className="font-black text-sm text-slate-900 dark:text-white">
+                    Price Movement Alert Rules ({priceAlerts.length}
+                    {!isProMax ? '/5' : ''})
+                  </h2>
+                </div>
+                <span className="text-[10px] font-bold text-slate-400">
+                  {isProMax ? 'Unlimited (Pro Max)' : 'Up to 5 on Pro'}
+                </span>
               </div>
 
               <form onSubmit={handleAddAlert} className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

@@ -6,6 +6,7 @@ export interface PlatformPolicyConfig {
   standardCommissionRate: number
   proCommissionRate: number
   promoteAdFeeRate: number
+  extraListingFeeNaira: number
   deliveryFeeNaira: number
   deliveryPartnerSplitPercent: number
   buyerProtectionDays: number
@@ -25,6 +26,7 @@ export const DEFAULT_PLATFORM_POLICY: PlatformPolicyConfig = {
   standardCommissionRate: 7.0,
   proCommissionRate: 5.0,
   promoteAdFeeRate: 2.5,
+  extraListingFeeNaira: 250,
   deliveryFeeNaira: 2500,
   deliveryPartnerSplitPercent: 80,
   buyerProtectionDays: 7,
@@ -97,6 +99,15 @@ export async function getPlatformPolicyConfig(): Promise<PlatformPolicyConfig> {
         DEFAULT_PLATFORM_POLICY.promoteAdFeeRate,
         0,
         30
+      ),
+      extraListingFeeNaira: toNum(
+        meta.extraListingFeeNaira ??
+          meta.extraListingFee ??
+          meta.extra_listing_fee_naira ??
+          meta.extra_listing_fee,
+        DEFAULT_PLATFORM_POLICY.extraListingFeeNaira,
+        0,
+        5000
       ),
       deliveryFeeNaira: toNum(
         meta.abujaDispatchFee ??

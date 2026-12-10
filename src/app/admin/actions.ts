@@ -1148,6 +1148,10 @@ export async function adminSavePlatformSettings(formData: FormData) {
   const standardCommission = Number(formData.get('standardCommission') || 7.0)
   const proCommission = Number(formData.get('proCommission') || 5.0)
   const adSaleFee = Number(formData.get('adSaleFee') || 2.5)
+  const extraListingFeeNaira = Math.max(
+    0,
+    Math.min(5000, Math.round(Number(formData.get('extraListingFeeNaira') ?? 250)))
+  )
   const inspectionDays = Math.max(
     1,
     Math.min(30, Number(formData.get('inspectionDays') || 7))
@@ -1187,6 +1191,7 @@ export async function adminSavePlatformSettings(formData: FormData) {
       standardCommission,
       proCommission,
       adSaleFee,
+      extraListingFeeNaira,
       inspectionDays,
       highValueThreshold,
       minWithdrawalAmount,
@@ -1197,9 +1202,14 @@ export async function adminSavePlatformSettings(formData: FormData) {
   })
 
   revalidatePath('/admin/settings')
+  revalidatePath('/admin/techpass')
   revalidatePath('/admin')
   revalidatePath('/checkout')
   revalidatePath('/delivery')
+  revalidatePath('/seller/subscription')
+  revalidatePath('/seller/listings')
+  revalidatePath('/seller/listings/new')
+  revalidatePath('/seller/wallet')
   return { success: true }
 }
 
@@ -1304,20 +1314,30 @@ export async function updateSellerSubscription(
       ? 'pro'
       : 'free'
 
-  const maxListingsValue =
+  const giftedCreditsSnapshot =
     typeof promoCredits === 'number' && promoCredits > 0
       ? promoCredits
-      : normalizedTier === 'free'
-      ? 5
-      : 9999
+      : normalizedTier === 'pro_max'
+      ? 75
+      : normalizedTier === 'pro'
+      ? 25
+      : 5
 
   await adminDb
     .from('profiles')
     .update({
       seller_plan: normalizedTier,
       subscription_tier: normalizedTier,
-      subscription_plan: plan,
-      max_listings: maxListingsValue,
+      subscription_plan:
+        normalizedTier === 'pro_max'
+          ? 'pro_max'
+          : normalizedTier === 'pro'
+          ? 'professional'
+          : 'free',
+      max_listings: 9999,
+      listing_credits: giftedCreditsSnapshot,
+      max_images_per_listing:
+        normalizedTier === 'pro_max' ? 25 : normalizedTier === 'pro' ? 20 : 10,
       updated_at: new Date().toISOString(),
     })
     .eq('id', sellerId)
@@ -1328,11 +1348,86 @@ export async function updateSellerSubscription(
     target_type: 'profile',
     target_id: sellerId,
     result: normalizedTier,
-    metadata: { plan, max_listings: maxListingsValue },
+    metadata: {
+      plan: normalizedTier,
+      gifted_listings: giftedCreditsSnapshot,
+      max_listings: 9999,
+    },
   })
 
   revalidatePath('/admin/techpass')
   revalidatePath('/admin/users')
   revalidatePath('/admin')
+  revalidatePath('/seller/subscription')
+  revalidatePath('/seller/listings')
+  revalidatePath('/seller/listings/new')
   return { success: true }
+}
+
+export async function adminGiftListingCredits(input: {
+  sellerId: string
+  creditsToAdd: number
+  reason?: string
+}): Promise<{ success?: boolean; error?: string; creditsAdded?: number }> {
+  try {
+    const { user, adminDb } = await requireAdmin()
+    const sellerId = String(input.sellerId || '').trim()
+    const creditsAdded = Math.floor(Number(input.creditsToAdd || 0))
+    const reason =
+      String(input.reason || '').trim() || 'Complimentary extra listings gift from BenchTech'
+
+    if (!sellerId) {
+      return { error: 'Seller ID is required.' }
+    }
+    if (!Number.isFinite(creditsAdded) || creditsAdded < 1 || creditsAdded > 500) {
+      return { error: 'Gift amount must be between 1 and 500 listing credits.' }
+    }
+
+    const { data: prof } = await adminDb
+      .from('profiles')
+      .select('id, listing_credits')
+      .eq('id', sellerId)
+      .maybeSingle()
+
+    if (!prof) {
+      return { error: 'Seller profile not found.' }
+    }
+
+    const now = new Date().toISOString()
+    await adminDb.from('audit_events').insert({
+      actor_id: user.id,
+      action: 'admin_gifted_listing_credits',
+      target_type: 'listing_credits',
+      target_id: sellerId,
+      result: 'gifted',
+      metadata: {
+        credits_added: creditsAdded,
+        reason,
+        gifted_by: user.id,
+        gifted_at: now,
+      },
+    })
+
+    await adminDb
+      .from('profiles')
+      .update({
+        listing_credits: Number(prof.listing_credits || 0) + creditsAdded,
+        updated_at: now,
+      })
+      .eq('id', sellerId)
+
+    revalidatePath('/admin/techpass')
+    revalidatePath('/admin/users')
+    revalidatePath('/seller/listings')
+    revalidatePath('/seller/listings/new')
+    revalidatePath('/seller/bulk-upload')
+    revalidatePath('/seller/wallet')
+    revalidatePath('/seller/subscription')
+
+    return { success: true, creditsAdded }
+  } catch (err: unknown) {
+    return {
+      error: err instanceof Error ? err.message : 'Failed to gift listing credits.',
+    }
+  }
 }

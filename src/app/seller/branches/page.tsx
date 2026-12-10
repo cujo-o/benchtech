@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { getAdminDb } from '@/lib/supabase/admin'
+import { ProGate } from '@/components/seller/ProGate'
 import type { SellerBranch, BranchStockTransfer } from '@/app/seller/proActions'
 import { BranchesClient } from './BranchesClient'
 import { Building2 } from 'lucide-react'
@@ -20,8 +21,9 @@ export default async function SellerBranchesPage() {
   if (!user) redirect('/login?next=/seller/branches')
 
   const adminDb = getAdminDb()
-  const [{ data: events }, { data: products }, { data: orders }] =
+  const [{ data: profile }, { data: events }, { data: products }, { data: orders }] =
     await Promise.all([
+      adminDb.from('profiles').select('*').eq('id', user.id).maybeSingle(),
       adminDb
         .from('audit_events')
         .select('id, action, target_id, result, metadata, created_at')
@@ -97,30 +99,37 @@ export default async function SellerBranchesPage() {
   }))
 
   return (
-    <div className="space-y-6">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs">
-        <div className="flex items-center gap-2">
-          <Building2 className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white">
-            Multi-Branch Store Management
-          </h1>
+    <ProGate
+      profile={profile as Record<string, unknown> | null}
+      requiredTier="pro_max"
+      featureTitle="Multi-Branch Store Management"
+      featureDescription="Manage multiple Abuja shop locations, per-branch inventory allocations, auditable inter-branch transfers, and branch order routing on Seller Pro Max."
+    >
+      <div className="space-y-6">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs">
+          <div className="flex items-center gap-2">
+            <Building2 className="w-5 h-5 text-purple-600 dark:text-purple-400" />
+            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white">
+              Multi-Branch Store Management
+            </h1>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Operate multiple physical Abuja locations under one account with separate branch inventories, auditable stock transfers, and per-branch order performance.
+          </p>
         </div>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-          Operate multiple physical Abuja locations under one account with separate branch inventories, auditable stock transfers, and per-branch order performance.
-        </p>
-      </div>
 
-      <BranchesClient
-        branches={branches}
-        transfers={transfers}
-        products={(products || []).map((p) => ({
-          id: p.id,
-          title: p.title,
-          price: Number(p.price || 0),
-          stock_quantity: p.stock_quantity,
-        }))}
-        orders={enrichedOrders}
-      />
-    </div>
+        <BranchesClient
+          branches={branches}
+          transfers={transfers}
+          products={(products || []).map((p) => ({
+            id: p.id,
+            title: p.title,
+            price: Number(p.price || 0),
+            stock_quantity: p.stock_quantity,
+          }))}
+          orders={enrichedOrders}
+        />
+      </div>
+    </ProGate>
   )
 }

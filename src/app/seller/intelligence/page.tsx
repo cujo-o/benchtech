@@ -1,7 +1,9 @@
 import Link from 'next/link'
 import { getSellerIntelligenceSnapshot } from './actions'
 import { IntelligenceNav } from '@/components/seller/IntelligenceNav'
+import { ProGate } from '@/components/seller/ProGate'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import {
   Compass,
   DollarSign,
@@ -10,6 +12,7 @@ import {
   ArrowRight,
   Info,
   AlertCircle,
+  Lock,
 } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'
@@ -39,7 +42,13 @@ export default async function SellerIntelligenceOverviewPage() {
   const topTrend = data.demandTrends[0]
 
   return (
-    <div className="space-y-6">
+    <ProGate
+      profile={data.profile}
+      requiredTier="pro"
+      featureTitle="Seller Intelligence Centre"
+      featureDescription="Access equivalent price monitoring, profit & margin calculators, buyer demand radar, and listing quality optimisers."
+    >
+      <div className="space-y-6">
       {/* Header */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -144,24 +153,52 @@ export default async function SellerIntelligenceOverviewPage() {
         </Link>
       </div>
 
-      {/* Unified Recommended Actions */}
+      {/* Unified Recommended Actions (Pro Max Exclusive) */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
           <div>
-            <h2 className="font-black text-base text-slate-900 dark:text-white">
-              Prioritized Recommended Actions
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="font-black text-base text-slate-900 dark:text-white">
+                Cross-Module Prioritized Recommendations
+              </h2>
+              <Badge className="bg-purple-600 text-white text-[9px] font-black uppercase">
+                Pro Max
+              </Badge>
+            </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Combined evidence-backed suggestions across pricing, demand, and listing quality.
             </p>
           </div>
-          <Badge className="bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 text-[10px] font-bold">
-            {data.recommendations.length} Advisory Item
-            {data.recommendations.length === 1 ? '' : 's'}
-          </Badge>
+          {data.isProMax && (
+            <Badge className="bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 text-[10px] font-bold">
+              {data.recommendations.length} Advisory Item
+              {data.recommendations.length === 1 ? '' : 's'}
+            </Badge>
+          )}
         </div>
 
-        {data.recommendations.length > 0 ? (
+        {!data.isProMax ? (
+          <div className="p-6 rounded-2xl bg-purple-50/50 dark:bg-purple-950/20 border border-purple-200/80 dark:border-purple-900/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-purple-100 dark:bg-purple-950 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
+                <Lock className="w-4 h-4" />
+              </div>
+              <div className="space-y-1">
+                <p className="font-black text-sm text-slate-900 dark:text-white">
+                  Unlock Cross-Module Recommendations with Seller Pro Max
+                </p>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Upgrade to Pro Max (₦12,000/mo) for unified cross-module advisories, Pricing Scenario Simulator, Controlled A/B Testing, Bulk Optimiser, Multi-Branch Stores, Team RBAC, and 75 gifted listings.
+                </p>
+              </div>
+            </div>
+            <Link href="/seller/subscription" className="shrink-0">
+              <Button className="bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-xl h-10 px-5 cursor-pointer">
+                Upgrade to Pro Max &rarr;
+              </Button>
+            </Link>
+          </div>
+        ) : data.recommendations.length > 0 ? (
           <div className="space-y-3">
             {data.recommendations.map((rec) => (
               <div
@@ -225,6 +262,7 @@ export default async function SellerIntelligenceOverviewPage() {
           </p>
         </div>
       </div>
-    </div>
+      </div>
+    </ProGate>
   )
 }

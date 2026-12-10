@@ -7,11 +7,11 @@ import { Plus, Wallet, Loader2, X } from 'lucide-react'
 
 export function AddFundsModal({ currentBalance }: { currentBalance: string }) {
   const [isOpen, setIsOpen] = useState(false)
-  const [amount, setAmount] = useState('5000')
+  const [amount, setAmount] = useState('2500')
   const [loading, setLoading] = useState(false)
   const pathname = usePathname()
 
-  const PRESET_AMOUNTS = ['2000', '5000', '10000', '25000', '50000']
+  const PRESET_AMOUNTS = ['500', '1000', '2500', '5000', '10000', '25000']
 
   async function handleTopUp() {
     setLoading(true)
@@ -63,7 +63,7 @@ export function AddFundsModal({ currentBalance }: { currentBalance: string }) {
                 </div>
                 <div>
                   <h3 className="font-black text-sm text-slate-900 dark:text-slate-100">
-                    Add Promotion Funds
+                    Add Seller Wallet Funds
                   </h3>
                   <p className="text-[10px] text-slate-400">Current Balance: ₦{currentBalance}</p>
                 </div>
@@ -100,11 +100,11 @@ export function AddFundsModal({ currentBalance }: { currentBalance: string }) {
               </div>
 
               <div className="space-y-1 pt-1">
-                <span className="text-[11px] text-slate-400 font-semibold">Or enter custom amount (₦)</span>
+                <span className="text-[11px] text-slate-400 font-semibold">Or enter custom amount (₦, min ₦500)</span>
                 <input
                   type="number"
-                  min="1000"
-                  step="500"
+                  min="500"
+                  step="250"
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold"
@@ -112,13 +112,13 @@ export function AddFundsModal({ currentBalance }: { currentBalance: string }) {
               </div>
 
               <p className="text-[11px] text-slate-400 leading-relaxed">
-                Funds are credited instantly via Paystack and deducted automatically only when valid clicks occur on your Sponsored Search campaigns.
+                Funds are credited instantly via Paystack and automatically cover extra product listings (beyond your gifted credits) and Sponsored Search clicks.
               </p>
             </div>
 
             <Button
               onClick={handleTopUp}
-              disabled={loading || Number(amount) < 1000}
+              disabled={loading || Number(amount) < 500}
               className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs h-11 rounded-xl shadow-xs cursor-pointer gap-2"
             >
               {loading ? (

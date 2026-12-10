@@ -17,9 +17,9 @@ export async function POST(request: Request) {
     const { amount, redirectPath } = await request.json()
     const topupAmount = Number(amount);
 
-    if (!topupAmount || topupAmount < 1000) {
+    if (!topupAmount || topupAmount < 500) {
       return NextResponse.json(
-        { error: "Minimum deposit is ₦1,000" },
+        { error: "Minimum deposit is ₦500" },
         { status: 400 },
       );
     }

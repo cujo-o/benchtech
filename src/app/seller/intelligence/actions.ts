@@ -2,7 +2,12 @@
 
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
-import { getAdminDb, stripSensitiveSpecs } from '@/lib/supabase/admin'
+import {
+  getAdminDb,
+  stripSensitiveSpecs,
+  isProMaxSellerProfile,
+  isProSellerProfile,
+} from '@/lib/supabase/admin'
 import { getPlatformPolicyConfig } from '@/lib/platformSettings'
 
 export interface SellerProductRecord {
@@ -1048,12 +1053,8 @@ export async function getSellerIntelligenceSnapshot() {
     }
   }
 
-  const isPro =
-    profile?.seller_plan === 'pro' ||
-    profile?.seller_plan === 'pro_max' ||
-    profile?.subscription_tier === 'pro' ||
-    profile?.subscription_tier === 'pro_max' ||
-    profile?.subscription_plan === 'professional'
+  const isPro = isProSellerProfile(profile as Record<string, unknown> | null)
+  const isProMax = isProMaxSellerProfile(profile as Record<string, unknown> | null)
 
   const commissionRate = isPro
     ? policy.proCommissionRate
@@ -1061,8 +1062,10 @@ export async function getSellerIntelligenceSnapshot() {
 
   return {
     sellerId: user.id,
+    profile: (profile || null) as Record<string, unknown> | null,
     businessName: profile?.business_name || profile?.full_name || 'Your Store',
     isPro,
+    isProMax,
     commissionRate,
     myProducts,
     comparablesByProduct,
@@ -1088,7 +1091,11 @@ export async function saveProductCostModelAction(input: {
   minMarginPercent: number
 }): Promise<{ success?: boolean; error?: string }> {
   try {
-    const { user, adminDb } = await getAuthedSeller()
+    const { user, profile, adminDb } = await getAuthedSeller()
+    if (!isProSellerProfile(profile as Record<string, unknown> | null)) {
+      return { error: 'Profit & Cost Models require Seller Pro or Pro Max.' }
+    }
+
     const { data: prod } = await adminDb
       .from('products')
       .select('id, seller_id')
@@ -1135,7 +1142,30 @@ export async function savePriceAlertRuleAction(input: {
   frequency: PriceAlertRule['frequency']
 }): Promise<{ success?: boolean; error?: string }> {
   try {
-    const { user, adminDb } = await getAuthedSeller()
+    const { user, profile, adminDb } = await getAuthedSeller()
+    const isProMax = isProMaxSellerProfile(profile as Record<string, unknown> | null)
+    const isPro = isProSellerProfile(profile as Record<string, unknown> | null)
+
+    if (!isPro) {
+      return { error: 'Price movement alerts require Seller Pro or Pro Max.' }
+    }
+
+    if (!isProMax) {
+      const { count } = await adminDb
+        .from('audit_events')
+        .select('id', { count: 'exact', head: true })
+        .eq('actor_id', user.id)
+        .eq('action', 'seller_price_alert_rule')
+        .eq('result', 'active')
+
+      if ((count || 0) >= 5) {
+        return {
+          error:
+            'Seller Pro supports up to 5 active price alerts. Upgrade to Seller Pro Max for unlimited price alerts.',
+        }
+      }
+    }
+
     const { data: prod } = await adminDb
       .from('products')
       .select('id, seller_id')
@@ -1307,6 +1337,12 @@ export async function applyBulkListingOptimisationAction(
   items: Array<{ productId: string; title: string; description: string }>
 ): Promise<{ success?: boolean; updatedCount?: number; error?: string }> {
   try {
+    const { profile } = await getAuthedSeller()
+    if (!isProMaxSellerProfile(profile as Record<string, unknown> | null)) {
+      return {
+        error: 'Bulk Listing Optimisation is exclusive to Seller Pro Max.',
+      }
+    }
     let updatedCount = 0
     for (const item of items.slice(0, 25)) {
       const res = await applyApprovedListingOptimisationAction(item)
@@ -1326,7 +1362,13 @@ export async function createListingAbTestAction(input: {
   variantB: string
 }): Promise<{ success?: boolean; error?: string }> {
   try {
-    const { user, adminDb } = await getAuthedSeller()
+    const { user, profile, adminDb } = await getAuthedSeller()
+    if (!isProMaxSellerProfile(profile as Record<string, unknown> | null)) {
+      return {
+        error: 'Controlled Listing A/B Testing is exclusive to Seller Pro Max.',
+      }
+    }
+
     const { data: prod } = await adminDb
       .from('products')
       .select('id, seller_id, title, images, views_count')

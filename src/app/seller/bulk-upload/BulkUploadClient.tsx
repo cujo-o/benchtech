@@ -3,7 +3,13 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
+import {
+  bulkCreateProductListingsAction,
+  getMyListingBillingSummaryAction,
+} from '@/app/seller/listings/actions'
+import type { SellerListingBillingSummary } from '@/lib/seller/listingBilling'
+import { AddFundsModal } from '@/components/ads/AddFundsModal'
+import { BuyListingPackModal } from '@/components/seller/BuyListingPackModal'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
@@ -15,6 +21,8 @@ import {
   FileSpreadsheet,
   Loader2,
   ArrowRight,
+  Gift,
+  Wallet,
 } from 'lucide-react'
 
 function parseCsvLine(line: string): string[] {
@@ -57,17 +65,29 @@ interface ParsedInvalidRow {
   reason: string
 }
 
-export function BulkUploadClient() {
+export function BulkUploadClient({
+  initialBilling,
+  userEmail,
+}: {
+  initialBilling: SellerListingBillingSummary
+  userEmail: string
+}) {
   const router = useRouter()
-  const supabase = createClient()
 
+  const [billing, setBilling] = useState<SellerListingBillingSummary>(initialBilling)
   const [file, setFile] = useState<File | null>(null)
   const [parsedCount, setParsedCount] = useState(0)
   const [validRows, setValidRows] = useState<ParsedValidRow[]>([])
   const [invalidRows, setInvalidRows] = useState<ParsedInvalidRow[]>([])
   const [uploading, setUploading] = useState(false)
-  const [successCount, setSuccessCount] = useState<number | null>(null)
+  const [successMsg, setSuccessMsg] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+
+  const batchFreeUsed = Math.min(validRows.length, billing.remainingFreeCredits)
+  const batchPaidCount = Math.max(0, validRows.length - batchFreeUsed)
+  const batchTotalFee = billing.isAdminBypass
+    ? 0
+    : batchPaidCount * billing.extraListingFeeNaira
 
   const downloadTemplate = () => {
     const csvContent =
@@ -91,7 +111,7 @@ export function BulkUploadClient() {
     if (!selected) return
 
     setFile(selected)
-    setSuccessCount(null)
+    setSuccessMsg(null)
     setErrorMsg(null)
 
     const reader = new FileReader()
@@ -165,28 +185,36 @@ export function BulkUploadClient() {
     setErrorMsg(null)
 
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser()
+      const res = await bulkCreateProductListingsAction(
+        validRows.map((r) => ({
+          title: r.title,
+          brand: r.brand,
+          category: r.category,
+          price: r.price,
+          condition: r.condition,
+          stock_quantity: r.stock_quantity,
+          description: r.description,
+        }))
+      )
 
-      if (!user) throw new Error('Please log in to upload listings.')
+      if (res.error) {
+        setErrorMsg(res.error)
+        return
+      }
 
-      const rowsToInsert = validRows.map((r) => ({
-        ...r,
-        seller_id: user.id,
-      }))
+      const feeNote =
+        res.chargedNaira && res.chargedNaira > 0
+          ? ` (${res.freeCreditsUsed || 0} gifted + ${res.paidListingsCount || 0} billed ₦${res.chargedNaira.toLocaleString()} from wallet)`
+          : ` (used ${res.freeCreditsUsed || res.importedCount || validRows.length} gifted credit(s))`
 
-      const { data, error } = await supabase
-        .from('products')
-        .insert(rowsToInsert)
-        .select('id')
-
-      if (error) throw error
-
-      setSuccessCount(data?.length || validRows.length)
+      setSuccessMsg(
+        `Successfully imported ${res.importedCount || validRows.length} product(s) into your live inventory${feeNote}.`
+      )
       setFile(null)
       setValidRows([])
       setInvalidRows([])
+      const fresh = await getMyListingBillingSummaryAction()
+      if (fresh) setBilling(fresh)
       router.refresh()
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to insert products.')
@@ -221,11 +249,41 @@ export function BulkUploadClient() {
         </Button>
       </div>
 
-      {successCount !== null && (
+      {/* Live Credits & Wallet Bar */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-5 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-4 text-xs">
+          <div className="flex items-center gap-2">
+            <Gift className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span className="font-bold text-slate-900 dark:text-white">
+              {billing.remainingFreeCredits} Gifted Credits Remaining
+            </span>
+          </div>
+          <span className="text-slate-300 dark:text-slate-700 hidden sm:inline">|</span>
+          <div className="flex items-center gap-2">
+            <Wallet className="w-4 h-4 text-blue-600 shrink-0" />
+            <span className="font-bold text-slate-900 dark:text-white">
+              Wallet: ₦{billing.walletBalanceNaira.toLocaleString()}
+            </span>
+            <span className="text-slate-400">
+              (₦{billing.extraListingFeeNaira.toLocaleString()} per extra listing)
+            </span>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <BuyListingPackModal
+            unitFeeNaira={billing.extraListingFeeNaira}
+            userEmail={userEmail}
+            buttonLabel="Buy Listing Pack"
+          />
+          <AddFundsModal currentBalance={billing.walletBalanceNaira.toLocaleString()} />
+        </div>
+      </div>
+
+      {successMsg && (
         <div className="p-4 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 text-xs rounded-2xl font-bold flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            <span>Successfully imported {successCount} product(s) into your live inventory.</span>
+            <span>{successMsg}</span>
           </div>
           <Link
             href="/seller/listings"
@@ -325,6 +383,20 @@ export function BulkUploadClient() {
                   • Row {inv.rowNumber}: {inv.reason}
                 </p>
               ))}
+            </div>
+          )}
+
+          {validRows.length > 0 && (
+            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs flex flex-wrap items-center justify-between gap-2">
+              <span className="text-slate-600 dark:text-slate-300 font-semibold">
+                Batch billing: <strong>{batchFreeUsed}</strong> gifted free
+                {batchPaidCount > 0
+                  ? ` + ${batchPaidCount} extra × ₦${billing.extraListingFeeNaira.toLocaleString()}`
+                  : ''}
+              </span>
+              <span className="font-black text-blue-600 dark:text-blue-400">
+                Wallet Deduction: ₦{batchTotalFee.toLocaleString()}
+              </span>
             </div>
           )}
 

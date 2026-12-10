@@ -151,11 +151,104 @@ export async function settlePaystackTransaction(
 
     revalidatePath('/seller/wallet')
     revalidatePath('/seller/promotions')
+    revalidatePath('/seller/listings')
+    revalidatePath('/seller/listings/new')
     return {
       verified: true,
       purpose,
       alreadyProcessed: false,
       creditedAmount: paidAmountNaira,
+    }
+  }
+
+  /* =========================================================================
+     1B. PREPAID LISTING CREDIT PACK — Strictly idempotent!
+     ========================================================================= */
+  if (purpose === 'listing_credit_pack') {
+    const sellerId = String(meta.seller_id || actingUserId || '').trim()
+    if (!sellerId) {
+      return {
+        verified: false,
+        purpose,
+        message: 'Missing seller_id for listing credit pack.',
+      }
+    }
+
+    const creditsToAdd = Math.max(1, Math.floor(Number(meta.credits || 0)))
+    const { data: existingPacks } = await adminDb
+      .from('audit_events')
+      .select('id, metadata')
+      .eq('action', 'listing_credit_pack_settled')
+      .eq('target_id', sellerId)
+      .order('created_at', { ascending: false })
+      .limit(100)
+
+    const alreadySettled = (existingPacks || []).some(
+      (ev) => String((ev.metadata as Record<string, unknown> | null)?.reference || '') === reference
+    )
+
+    if (alreadySettled) {
+      return {
+        verified: true,
+        purpose,
+        alreadyProcessed: true,
+        creditedAmount: creditsToAdd,
+      }
+    }
+
+    const policy = await getPlatformPolicyConfig()
+    const unitFee = Math.max(50, Math.round(policy.extraListingFeeNaira || 250))
+    const expectedPackTotal = creditsToAdd * unitFee
+    if (paidAmountNaira + 1 < expectedPackTotal) {
+      return {
+        verified: false,
+        purpose,
+        message: `Underpaid listing pack detected (paid ₦${paidAmountNaira.toLocaleString()}, expected ₦${expectedPackTotal.toLocaleString()}).`,
+      }
+    }
+
+    await adminDb.from('audit_events').insert({
+      actor_id: sellerId,
+      action: 'listing_credit_pack_settled',
+      target_type: 'listing_credits',
+      target_id: sellerId,
+      result: 'completed',
+      metadata: {
+        seller_id: sellerId,
+        credits_added: creditsToAdd,
+        unit_fee_naira: unitFee,
+        amount_paid: paidAmountNaira,
+        reference,
+        settled_at: now,
+      },
+    })
+
+    // Sync cached listing_credits column on profile for quick admin visibility
+    const { data: prof } = await adminDb
+      .from('profiles')
+      .select('listing_credits')
+      .eq('id', sellerId)
+      .maybeSingle()
+
+    await adminDb
+      .from('profiles')
+      .update({
+        listing_credits: Number(prof?.listing_credits || 0) + creditsToAdd,
+        updated_at: now,
+      })
+      .eq('id', sellerId)
+
+    revalidatePath('/seller/wallet')
+    revalidatePath('/seller/listings')
+    revalidatePath('/seller/listings/new')
+    revalidatePath('/seller/bulk-upload')
+    revalidatePath('/admin/techpass')
+
+    return {
+      verified: true,
+      purpose,
+      alreadyProcessed: false,
+      creditedAmount: creditsToAdd,
     }
   }
 
@@ -192,7 +285,7 @@ export async function settlePaystackTransaction(
     }
 
     const planKey = isProMax ? 'pro_max' : 'pro'
-    const maxListings = isProMax ? 100 : 25
+    const giftedListings = isProMax ? 75 : 25
     const promoCredits = isProMax ? 5000 : 2500
 
     await adminDb
@@ -201,7 +294,9 @@ export async function settlePaystackTransaction(
         seller_plan: planKey,
         subscription_tier: planKey,
         subscription_plan: isProMax ? 'pro_max' : 'professional',
-        max_listings: maxListings,
+        max_listings: 9999,
+        listing_credits: giftedListings,
+        max_images_per_listing: isProMax ? 25 : 20,
         updated_at: now,
       })
       .eq('id', sellerId)

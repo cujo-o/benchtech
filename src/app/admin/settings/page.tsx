@@ -10,6 +10,7 @@ export default async function AdminPlatformSettingsPage() {
     standardCommission: policy.standardCommissionRate,
     proCommission: policy.proCommissionRate,
     adSaleFee: policy.promoteAdFeeRate,
+    extraListingFeeNaira: policy.extraListingFeeNaira,
     inspectionDays: policy.buyerProtectionDays,
     highValueThreshold: policy.autoFlagOrderThreshold,
     minWithdrawalAmount: policy.minWithdrawalAmount,

@@ -255,13 +255,13 @@ export function SellerSidebar({ profile }: SellerSidebarProps) {
           label: 'Multi-Branch Stores',
           href: '/seller/branches',
           icon: Building2,
-          pro: true,
+          proMax: true,
         },
         {
           label: 'Team & Permissions',
           href: '/seller/team',
           icon: UserCog,
-          pro: true,
+          proMax: true,
         },
         {
           label: 'Bulk CSV Upload',
@@ -471,8 +471,12 @@ export function SellerSidebar({ profile }: SellerSidebarProps) {
                             </span>
                           ) : null}
 
-                          {!collapsed && 'pro' in item && item.pro && !isPro ? (
-                            <span className="text-[8px] font-black uppercase px-1.5 py-0.5 rounded-md bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300">
+                          {!collapsed && 'proMax' in item && item.proMax && !isProMax && !isAdmin ? (
+                            <span className="text-[8px] font-black uppercase px-1.5 py-0.5 rounded-md bg-purple-600 text-white">
+                              Max
+                            </span>
+                          ) : !collapsed && 'pro' in item && item.pro && !isPro && !isAdmin ? (
+                            <span className="text-[8px] font-black uppercase px-1.5 py-0.5 rounded-md bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
                               Pro
                             </span>
                           ) : null}

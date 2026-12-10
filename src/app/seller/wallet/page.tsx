@@ -1,11 +1,13 @@
 import { createClient } from '@/lib/supabase/server'
 import { getAdminDb } from '@/lib/supabase/admin'
 import { settlePaystackTransaction } from '@/lib/payments/settlePaystackTransaction'
+import { getSellerListingBillingSummary } from '@/lib/seller/listingBilling'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { Badge } from '@/components/ui/badge'
 import { HelpTooltip, HowItWorksCorner } from '@/components/ui/HelpTooltip'
 import { AddFundsModal } from '@/components/ads/AddFundsModal'
+import { BuyListingPackModal } from '@/components/seller/BuyListingPackModal'
 import { WithdrawModal } from './WithdrawModal'
 import {
   Wallet,
@@ -15,6 +17,7 @@ import {
   ShieldCheck,
   CheckCircle2,
   TrendingUp,
+  Gift,
 } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'
@@ -36,6 +39,7 @@ export default async function SellerWalletPage({
 
   const supabaseAdmin = getAdminDb()
   let newlyCreditedAmount: number | null = null
+  let newlyCreditedPackCount: number | null = null
 
   if (reference) {
     const secretKey = process.env.PAYSTACK_SECRET_KEY
@@ -54,14 +58,18 @@ export default async function SellerWalletPage({
           const txData = paystackData.data
           const txMeta = (txData.metadata || {}) as Record<string, unknown>
 
-          // Strictly require ad_wallet_topup owned by this exact seller (blocks cross-user reference hijacking!)
           if (
-            txMeta.purpose === 'ad_wallet_topup' &&
+            (txMeta.purpose === 'ad_wallet_topup' ||
+              txMeta.purpose === 'listing_credit_pack') &&
             String(txMeta.seller_id || '') === user.id
           ) {
             const settled = await settlePaystackTransaction(txData, user.id)
             if (settled.verified && !settled.alreadyProcessed && settled.creditedAmount) {
-              newlyCreditedAmount = settled.creditedAmount
+              if (txMeta.purpose === 'listing_credit_pack') {
+                newlyCreditedPackCount = settled.creditedAmount
+              } else {
+                newlyCreditedAmount = settled.creditedAmount
+              }
             }
           }
         }
@@ -76,6 +84,7 @@ export default async function SellerWalletPage({
     { data: adWallet },
     { data: orders },
     { data: withdrawalEvents },
+    listingBilling,
   ] = await Promise.all([
     supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
     supabase.from('ad_wallets').select('*').eq('seller_id', user.id).maybeSingle(),
@@ -91,6 +100,7 @@ export default async function SellerWalletPage({
       .eq('action', 'seller_requested_bank_withdrawal')
       .order('created_at', { ascending: false })
       .limit(20),
+    getSellerListingBillingSummary(user.id),
   ])
 
   const availablePayout = Number(profile?.available_payout || 0)
@@ -130,14 +140,20 @@ export default async function SellerWalletPage({
 
   return (
     <div className="space-y-6 w-full text-slate-900 dark:text-slate-100">
-      {newlyCreditedAmount !== null && (
+      {(newlyCreditedAmount !== null || newlyCreditedPackCount !== null) && (
         <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-2xl p-4 flex items-center justify-between text-emerald-800 dark:text-emerald-200 animate-in fade-in">
           <div className="flex items-center gap-2.5">
             <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <div>
-              <p className="text-xs font-bold">Wallet Credited Successfully</p>
+              <p className="text-xs font-bold">
+                {newlyCreditedPackCount !== null
+                  ? 'Listing Credits Added Successfully'
+                  : 'Wallet Credited Successfully'}
+              </p>
               <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
-                ₦{newlyCreditedAmount.toLocaleString()} has been added to your promotion balance.
+                {newlyCreditedPackCount !== null
+                  ? `${newlyCreditedPackCount} prepaid listing credits have been added to your account.`
+                  : `₦${Number(newlyCreditedAmount || 0).toLocaleString()} has been added to your Ad & Listing Wallet balance.`}
               </p>
             </div>
           </div>
@@ -245,37 +261,51 @@ export default async function SellerWalletPage({
           </div>
         </div>
 
-        {/* Promotion Wallet Card */}
+        {/* Ad & Listing Wallet Card */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs flex flex-col justify-between space-y-6">
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-black uppercase tracking-wider text-blue-600 dark:text-blue-400 flex items-center gap-1.5">
-                <Megaphone className="w-4 h-4" /> Promotion Wallet
+                <Megaphone className="w-4 h-4" /> Ad &amp; Listing Wallet
               </span>
               <Badge className="bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-bold">
-                Search &amp; Catalog Placement
+                Listings &amp; Search Ads
               </Badge>
             </div>
             <div>
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center">
-                <span>Current Ad Balance</span>
-                <HelpTooltip text="Prepaid credit used for Sponsored Search keyword ads and listing boosts. Note: 'Promote on Sale' (2.5%) does not require upfront ad balance." />
+                <span>Current Wallet Balance</span>
+                <HelpTooltip text={`Used automatically for extra product listings (₦${listingBilling.extraListingFeeNaira.toLocaleString()}/listing beyond gifted credits) and Sponsored Search clicks.`} />
               </p>
               <p className="text-3xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tight mt-1">
                 ₦{adWalletBalance}
               </p>
             </div>
-            <div className="p-4 bg-blue-50/50 dark:bg-blue-950/30 rounded-2xl border border-blue-100 dark:border-blue-900/50 space-y-1 text-xs">
-              <p className="font-bold text-blue-950 dark:text-blue-200">
-                Verified Click Billing
-              </p>
+            <div className="p-4 bg-blue-50/50 dark:bg-blue-950/30 rounded-2xl border border-blue-100 dark:border-blue-900/50 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-blue-950 dark:text-blue-200 flex items-center gap-1.5">
+                  <Gift className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  Gifted &amp; Pack Listing Credits
+                </span>
+                <span className="font-black text-emerald-600 dark:text-emerald-400">
+                  {listingBilling.remainingFreeCredits} remaining
+                </span>
+              </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                Fees apply only when shoppers engage directly with your featured listings.
+                {listingBilling.tierName} includes {listingBilling.tierGiftedCredits} gifted listings
+                {listingBilling.adminGiftedCredits > 0 ? ` + ${listingBilling.adminGiftedCredits} gifted by Admin` : ''}
+                {listingBilling.purchasedPackCredits > 0 ? ` + ${listingBilling.purchasedPackCredits} purchased` : ''}.
+                Publish unlimited extra listings at ₦{listingBilling.extraListingFeeNaira.toLocaleString()} each from this balance.
               </p>
             </div>
           </div>
-          <div>
+          <div className="flex flex-wrap items-center gap-2.5">
             <AddFundsModal currentBalance={adWalletBalance} />
+            <BuyListingPackModal
+              unitFeeNaira={listingBilling.extraListingFeeNaira}
+              userEmail={user.email || ''}
+              buttonLabel="Buy Listing Pack"
+            />
           </div>
         </div>
       </div>

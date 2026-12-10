@@ -74,9 +74,37 @@ export async function POST(request: Request) {
         purpose: 'seller_subscription',
         seller_id: user.id,
         plan_key: isProMax ? 'pro_max' : 'pro',
+        gifted_listings: isProMax ? 75 : 25,
         max_listings: 9999,
         max_images: isProMax ? 25 : 20,
         promo_credits: isProMax ? 5000 : 2500,
+      }
+    } else if (purpose === 'listing_credit_pack') {
+      const requestedCredits = Math.floor(
+        Number(incomingMetadata.credits || body.credits || 0)
+      )
+      const ALLOWED_PACKS = [5, 10, 20, 50, 100]
+      if (!ALLOWED_PACKS.includes(requestedCredits)) {
+        return NextResponse.json(
+          { error: 'Please select a valid listing pack (5, 10, 20, 50, or 100 listings).' },
+          { status: 400 }
+        )
+      }
+      const policy = await getPlatformPolicyConfig()
+      const unitFee = Math.max(50, Math.round(policy.extraListingFeeNaira || 250))
+      authoritativeAmountNaira = requestedCredits * unitFee
+      const customCallback = sanitizeRedirectPath(
+        typeof body.callbackPath === 'string' ? body.callbackPath : '/seller/wallet',
+        '/seller/wallet'
+      )
+      callbackPath = customCallback.startsWith('/seller')
+        ? customCallback
+        : '/seller/wallet'
+      finalMetadata = {
+        purpose: 'listing_credit_pack',
+        seller_id: user.id,
+        credits: requestedCredits,
+        unit_fee_naira: unitFee,
       }
     } else if (purpose === 'techpass_buyer') {
       authoritativeAmountNaira = 2500
@@ -88,9 +116,9 @@ export async function POST(request: Request) {
       }
     } else if (purpose === 'ad_wallet_topup') {
       const topup = Math.round(Number(body.amount || 0))
-      if (!Number.isFinite(topup) || topup < 1000 || topup > 5000000) {
+      if (!Number.isFinite(topup) || topup < 500 || topup > 5000000) {
         return NextResponse.json(
-          { error: 'Ad wallet top-up must be between ₦1,000 and ₦5,000,000.' },
+          { error: 'Wallet top-up must be between ₦500 and ₦5,000,000.' },
           { status: 400 }
         )
       }
