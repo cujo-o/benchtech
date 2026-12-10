@@ -347,7 +347,7 @@ export function OnboardingWizard({
       return
     }
 
-    setViewState('under_review')
+    setViewState(res.status === 'verified' ? 'verified' : 'under_review')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 

@@ -95,24 +95,32 @@ export async function settlePaystackTransaction(
       return { verified: false, purpose, message: 'Missing seller_id for wallet top-up.' }
     }
 
-    const { data: existingTx } = await adminDb
-      .from('ad_wallet_transactions')
-      .select('id, amount')
-      .eq('reference', reference)
-      .maybeSingle()
+    const [{ data: existingTx }, { data: existingAudit }] = await Promise.all([
+      adminDb
+        .from('ad_wallet_transactions')
+        .select('id, amount')
+        .eq('reference', reference)
+        .maybeSingle(),
+      adminDb
+        .from('audit_events')
+        .select('id')
+        .eq('action', 'ad_wallet_topup_settled')
+        .eq('target_id', reference)
+        .maybeSingle(),
+    ])
 
-    if (existingTx) {
+    if (existingTx || existingAudit) {
       return {
         verified: true,
         purpose,
         alreadyProcessed: true,
-        creditedAmount: Number(existingTx.amount || paidAmountNaira),
+        creditedAmount: Number(existingTx?.amount || paidAmountNaira),
       }
     }
 
     const { data: wallet } = await adminDb
       .from('ad_wallets')
-      .select('id, balance')
+      .select('balance, total_spent')
       .eq('seller_id', sellerId)
       .maybeSingle()
 
@@ -123,6 +131,7 @@ export async function settlePaystackTransaction(
       {
         seller_id: sellerId,
         balance: nextBalance,
+        total_spent: Number(wallet?.total_spent || 0),
         updated_at: now,
       },
       { onConflict: 'seller_id' }
@@ -131,13 +140,28 @@ export async function settlePaystackTransaction(
     try {
       await adminDb.from('ad_wallet_transactions').insert({
         seller_id: sellerId,
-        type: 'topup',
-        amount: paidAmountNaira,
         reference,
-        status: 'completed',
-        description: `Paystack Ad Wallet Top-Up (${reference})`,
+        amount: paidAmountNaira,
         created_at: now,
       })
+    } catch {}
+
+    try {
+      await adminDb.from('payment_records').upsert(
+        {
+          paystack_reference: reference,
+          user_id: sellerId,
+          payment_purpose: 'ad_wallet_topup',
+          plan_tier: null,
+          amount: paidAmountNaira,
+          currency: 'NGN',
+          status: 'paid',
+          channel: tx.channel || 'paystack',
+          created_at: now,
+          updated_at: now,
+        },
+        { onConflict: 'paystack_reference' }
+      )
     } catch {}
 
     await adminDb.from('audit_events').insert({
@@ -238,6 +262,24 @@ export async function settlePaystackTransaction(
       })
       .eq('id', sellerId)
 
+    try {
+      await adminDb.from('payment_records').upsert(
+        {
+          paystack_reference: reference,
+          user_id: sellerId,
+          payment_purpose: 'listing_credit_pack',
+          plan_tier: `${creditsToAdd}_credits`,
+          amount: paidAmountNaira,
+          currency: 'NGN',
+          status: 'paid',
+          channel: tx.channel || 'paystack',
+          created_at: now,
+          updated_at: now,
+        },
+        { onConflict: 'paystack_reference' }
+      )
+    } catch {}
+
     revalidatePath('/seller/wallet')
     revalidatePath('/seller/listings')
     revalidatePath('/seller/listings/new')
@@ -292,7 +334,7 @@ export async function settlePaystackTransaction(
       .from('profiles')
       .update({
         seller_plan: planKey,
-        subscription_tier: planKey,
+        subscription_tier: 'pro',
         subscription_plan: isProMax ? 'pro_max' : 'professional',
         max_listings: 9999,
         listing_credits: giftedListings,
@@ -332,6 +374,24 @@ export async function settlePaystackTransaction(
         settled_at: now,
       },
     })
+
+    try {
+      await adminDb.from('payment_records').upsert(
+        {
+          paystack_reference: reference,
+          user_id: sellerId,
+          payment_purpose: 'seller_subscription',
+          plan_tier: planKey,
+          amount: paidAmountNaira,
+          currency: 'NGN',
+          status: 'paid',
+          channel: tx.channel || 'paystack',
+          created_at: now,
+          updated_at: now,
+        },
+        { onConflict: 'paystack_reference' }
+      )
+    } catch {}
 
     revalidatePath('/seller/subscription')
     revalidatePath('/seller/dashboard')
@@ -390,6 +450,24 @@ export async function settlePaystackTransaction(
         expires_at: expiresAt,
       },
     })
+
+    try {
+      await adminDb.from('payment_records').upsert(
+        {
+          paystack_reference: reference,
+          user_id: buyerId,
+          payment_purpose: 'techpass_buyer',
+          plan_tier: 'techpass',
+          amount: paidAmountNaira,
+          currency: 'NGN',
+          status: 'paid',
+          channel: tx.channel || 'paystack',
+          created_at: now,
+          updated_at: now,
+        },
+        { onConflict: 'paystack_reference' }
+      )
+    } catch {}
 
     revalidatePath('/subscription')
     revalidatePath('/checkout')
@@ -546,6 +624,16 @@ export async function settlePaystackTransaction(
     const handoverOtp = generateHandoverOtp()
     const leadItem = groupItems[0]
 
+    const rawArea = String(meta.delivery_area || '').trim()
+    const rawAddress = String(meta.delivery_address || '').trim()
+    const combinedDeliveryArea = (
+      rawAddress &&
+      rawArea &&
+      !rawAddress.toLowerCase().includes(rawArea.toLowerCase())
+        ? `${rawAddress}, ${rawArea}`
+        : rawAddress || rawArea || 'Abuja'
+    ).slice(0, 240)
+
     const { data: insertedOrder, error: orderErr } = await adminDb
       .from('orders')
       .insert({
@@ -558,15 +646,15 @@ export async function settlePaystackTransaction(
         marketplace_fee: split.marketplaceFee,
         seller_payout: split.netSellerPayout,
         payment_reference: reference,
-        payment_status: 'paid',
+        payment_status: 'verified',
         order_status: 'paid',
         status: 'paid',
         delivery_status: 'not_delivered',
         payout_status: 'on_hold',
         dispute_status: 'none',
         delivery_method: deliveryMethod,
-        delivery_area: String(meta.delivery_area || 'Abuja'),
-        delivery_address: String(meta.delivery_address || meta.delivery_area || 'Abuja'),
+        delivery_area: combinedDeliveryArea,
+        buyer_notes: meta.buyer_notes ? String(meta.buyer_notes).slice(0, 500) : null,
         delivery_otp: handoverOtp,
         protection_days: policy.buyerProtectionDays,
         created_at: now,
@@ -599,19 +687,26 @@ export async function settlePaystackTransaction(
         .eq('id', item.id)
     }
 
-    // Record payment_records & financial_ledger entries
-    try {
-      await adminDb.from('payment_records').insert({
-        order_id: insertedOrder.id,
-        buyer_id: buyerId,
-        seller_id: sellerId,
-        reference,
-        amount: groupGross,
-        status: 'paid',
-        provider: 'paystack',
-        created_at: now,
-      })
-    } catch {}
+    // Record payment_records (once per Paystack reference) & financial_ledger entries
+    if (groupIndex === 0) {
+      try {
+        await adminDb.from('payment_records').upsert(
+          {
+            paystack_reference: reference,
+            user_id: buyerId,
+            payment_purpose: 'marketplace_order',
+            plan_tier: null,
+            amount: paidAmountNaira,
+            currency: 'NGN',
+            status: 'paid',
+            channel: tx.channel || 'paystack',
+            created_at: now,
+            updated_at: now,
+          },
+          { onConflict: 'paystack_reference' }
+        )
+      } catch {}
+    }
 
     try {
       await recordOrderPaymentCaptureLedger({
@@ -650,6 +745,8 @@ export async function settlePaystackTransaction(
           order_number: orderNumber,
           payment_reference: reference,
           items: groupItems,
+          delivery_area: rawArea || 'Abuja',
+          delivery_address: combinedDeliveryArea,
           product_subtotal: split.productSubtotal,
           delivery_fee: split.deliveryFee,
           delivery_partner_earning: split.deliveryPartnerEarning,

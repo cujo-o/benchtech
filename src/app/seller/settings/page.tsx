@@ -218,7 +218,13 @@ export default function StoreSettingsPage() {
     )
   }
 
+  const isProMax =
+    profile?.seller_plan === 'pro_max' ||
+    profile?.subscription_tier === 'pro_max' ||
+    profile?.subscription_plan === 'pro_max'
+
   const isPro =
+    isProMax ||
     profile?.seller_plan === 'pro' ||
     profile?.subscription_tier === 'pro' ||
     profile?.subscription_plan === 'professional'
@@ -256,7 +262,7 @@ export default function StoreSettingsPage() {
                 {profile?.tech_trust_status || 'Unverified'}
               </Badge>
               <Badge variant="outline" className="text-[10px] font-bold uppercase">
-                Plan: {isPro ? 'Pro Seller' : 'Free'}
+                Plan: {isProMax ? 'Pro Max' : isPro ? 'Pro Seller' : 'Free'}
               </Badge>
             </div>
           </div>

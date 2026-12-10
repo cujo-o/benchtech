@@ -94,8 +94,11 @@ export function StorefrontEditorClient({
   const supabase = createClient()
   const isPro =
     profile?.seller_plan === 'pro' ||
+    profile?.seller_plan === 'pro_max' ||
     profile?.subscription_tier === 'pro' ||
-    profile?.subscription_plan === 'professional'
+    profile?.subscription_tier === 'pro_max' ||
+    profile?.subscription_plan === 'professional' ||
+    profile?.subscription_plan === 'pro_max'
   const isVerified = profile?.tech_trust_status === 'verified'
 
   async function uploadAsset(file: File, kind: 'banner' | 'avatar') {

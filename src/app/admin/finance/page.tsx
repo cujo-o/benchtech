@@ -1,18 +1,9 @@
 import Link from 'next/link'
-import { createClient as createAdminClient } from '@supabase/supabase-js'
+import { getAdminDb } from '@/lib/supabase/admin'
 import { Badge } from '@/components/ui/badge'
 import { FileSpreadsheet } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'
-
-function getAdminDb() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  return createAdminClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
-}
 
 export default async function AdminFinancialLedgerPage({
   searchParams,

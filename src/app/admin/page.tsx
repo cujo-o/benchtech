@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { createClient as createAdminClient } from '@supabase/supabase-js'
+import { getAdminDb } from '@/lib/supabase/admin'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -14,18 +14,10 @@ import {
   Clock,
   ShieldAlert,
   Megaphone,
+  Crown,
 } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'
-
-function getAdminDb() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  return createAdminClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
-}
 
 export default async function AdminOverviewPage() {
   const adminDb = getAdminDb()
@@ -43,7 +35,11 @@ export default async function AdminOverviewPage() {
       .select('*, product:products(title), buyer:profiles!orders_buyer_id_fkey(full_name)')
       .order('created_at', { ascending: false }),
     adminDb.from('products').select('id, title, price, category, status, is_featured, created_at'),
-    adminDb.from('profiles').select('id, full_name, business_name, role, is_seller, tech_trust_status, seller_plan, available_payout, created_at'),
+    adminDb
+      .from('profiles')
+      .select(
+        'id, full_name, business_name, role, is_seller, tech_trust_status, seller_plan, subscription_tier, subscription_plan, available_payout, created_at'
+      ),
     adminDb
       .from('seller_verifications')
       .select('*')
@@ -91,8 +87,20 @@ export default async function AdminOverviewPage() {
   const verifiedSellersCount = allProfiles.filter(
     (p) => p.tech_trust_status === 'verified'
   ).length
+  const proMaxSellersCount = allProfiles.filter(
+    (p) =>
+      p.seller_plan === 'pro_max' ||
+      p.subscription_tier === 'pro_max' ||
+      p.subscription_plan === 'pro_max'
+  ).length
   const proSellersCount = allProfiles.filter(
-    (p) => p.seller_plan === 'pro'
+    (p) =>
+      p.seller_plan !== 'pro_max' &&
+      p.subscription_tier !== 'pro_max' &&
+      p.subscription_plan !== 'pro_max' &&
+      (p.seller_plan === 'pro' ||
+        p.subscription_tier === 'pro' ||
+        p.subscription_plan === 'professional')
   ).length
   const pendingVerifications = allVerifications.filter(
     (v) => v.status === 'under_review'
@@ -136,6 +144,16 @@ export default async function AdminOverviewPage() {
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>Verifications ({pendingVerifications.length})</span>
+            </Button>
+          </Link>
+          <Link href="/admin/techpass">
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs font-bold rounded-xl h-9 px-3.5 border-slate-200 dark:border-slate-700 gap-1.5 cursor-pointer"
+            >
+              <Crown className="w-3.5 h-3.5 text-purple-600" />
+              <span>Plans &amp; Gifting</span>
             </Button>
           </Link>
           <Link href="/admin/payouts">
@@ -251,7 +269,7 @@ export default async function AdminOverviewPage() {
           <div className="flex items-center justify-between text-xs text-slate-500 pt-1 border-t border-slate-100 dark:border-slate-800">
             <span>Verified Sellers:</span>
             <strong className="text-emerald-600 dark:text-emerald-400">
-              {verifiedSellersCount} ({proSellersCount} Pro)
+              {verifiedSellersCount} ({proSellersCount} Pro &bull; {proMaxSellersCount} Max)
             </strong>
           </div>
         </div>

@@ -74,7 +74,9 @@ export function SellerSidebar({ profile }: SellerSidebarProps) {
     profile?.subscription_plan === 'professional'
 
   const isProMax =
-    profile?.seller_plan === 'pro_max' || profile?.subscription_tier === 'pro_max'
+    profile?.seller_plan === 'pro_max' ||
+    profile?.subscription_plan === 'pro_max' ||
+    profile?.subscription_tier === 'pro_max'
 
   const userRoles: string[] = Array.isArray(profile?.roles)
     ? profile.roles.map(String)

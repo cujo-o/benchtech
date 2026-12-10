@@ -27,7 +27,7 @@ export default async function ReportsPage() {
     supabase
       .from('orders')
       .select(
-        'id, order_number, total_amount, amount, marketplace_fee, seller_payout, order_status, status, delivery_method, fulfillment_type, created_at'
+        'id, order_number, total_amount, amount, marketplace_fee, seller_payout, order_status, status, delivery_method, created_at'
       )
       .eq('seller_id', user.id)
       .neq('order_status', 'cancelled')
@@ -65,7 +65,7 @@ export default async function ReportsPage() {
       gross,
       commission: fee,
       netPayout: net,
-      fulfillment: o.delivery_method || o.fulfillment_type || 'Delivery',
+      fulfillment: o.delivery_method || 'Delivery',
       status: o.order_status || o.status || 'paid',
       date: new Date(o.created_at).toLocaleDateString('en-NG'),
     }

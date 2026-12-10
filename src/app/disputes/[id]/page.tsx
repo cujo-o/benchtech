@@ -71,28 +71,21 @@ export default async function DisputeDetailPage({
     redirect('/orders')
   }
 
-  // Fetch real delivery record + real 3-way operational evidence audit events
-  const [{ data: deliveryRecord }, { data: orderAudits }] = await Promise.all([
-    adminDb
-      .from('deliveries')
-      .select('*')
-      .eq('order_id', dispute.order_id)
-      .maybeSingle(),
-    adminDb
-      .from('audit_events')
-      .select('id, action, result, metadata, created_at')
-      .eq('target_id', dispute.order_id)
-      .in('action', [
-        'READY_FOR_PICKUP',
-        'PICKUP_EVIDENCE_SUBMITTED',
-        'DELIVERY_PROOF_SUBMITTED',
-        'courier_verified_delivery_handover',
-        'courier_reported_delivery_exception',
-        'delivery_partner_earning_payable',
-      ])
-      .order('created_at', { ascending: false })
-      .limit(30),
-  ])
+  // Fetch real 3-way operational evidence audit events
+  const { data: orderAudits } = await adminDb
+    .from('audit_events')
+    .select('id, action, result, metadata, created_at')
+    .eq('target_id', dispute.order_id)
+    .in('action', [
+      'READY_FOR_PICKUP',
+      'PICKUP_EVIDENCE_SUBMITTED',
+      'DELIVERY_PROOF_SUBMITTED',
+      'courier_verified_delivery_handover',
+      'courier_reported_delivery_exception',
+      'delivery_partner_earning_payable',
+    ])
+    .order('created_at', { ascending: false })
+    .limit(30)
 
   const audits = orderAudits || []
   const preDispatchEv = audits.find((a) => a.action === 'READY_FOR_PICKUP')
@@ -379,7 +372,7 @@ export default async function DisputeDetailPage({
                           deliveryProofMeta.proof_method ||
                             'OTP Handover Verified'
                         ).replace(/_/g, ' ')
-                      : deliveryRecord?.status || 'Pending verification'}
+                      : order?.delivery_status?.replace(/_/g, ' ') || 'Pending verification'}
                   </span>
                 </p>
                 <p>

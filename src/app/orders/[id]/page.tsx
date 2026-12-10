@@ -252,9 +252,12 @@ export default async function OrderDetailsPage({
     {
       key: 'dispatched',
       label:
-        order.delivery_status === 'arrived'
+        order.delivery_status === 'arrived' ||
+        order.delivery_status === 'evidence_received' ||
+        order.order_status === 'arrived'
           ? 'Arrived'
-          : order.delivery_status === 'in_transit'
+          : order.delivery_status === 'in_transit' ||
+            order.order_status === 'in_transit'
           ? 'In Transit'
           : 'Dispatched',
       done: isDispatched,
@@ -514,9 +517,12 @@ export default async function OrderDetailsPage({
                 <p className="font-black text-sm text-slate-900 dark:text-white flex items-center gap-2">
                   <Truck className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                   <span>
-                    {order.delivery_status === 'arrived'
+                    {order.delivery_status === 'arrived' ||
+                    order.delivery_status === 'evidence_received' ||
+                    order.order_status === 'arrived'
                       ? 'Courier Has Arrived — Inspect Hardware Before Handover'
-                      : order.delivery_status === 'in_transit'
+                      : order.delivery_status === 'in_transit' ||
+                        order.order_status === 'in_transit'
                       ? 'Order In Transit — Inspect Hardware Upon Arrival'
                       : 'Order Dispatched — Inspect Hardware Before Handover'}
                   </span>

@@ -37,7 +37,13 @@ export default async function SellerStorePage() {
     .eq('id', user.id)
     .maybeSingle()
 
+  const isProMax =
+    profile?.seller_plan === 'pro_max' ||
+    profile?.subscription_tier === 'pro_max' ||
+    profile?.subscription_plan === 'pro_max'
+
   const isPro =
+    isProMax ||
     profile?.seller_plan === 'pro' ||
     profile?.subscription_tier === 'pro' ||
     profile?.subscription_plan === 'professional'
@@ -72,7 +78,6 @@ export default async function SellerStorePage() {
       .update({
         business_name,
         bio,
-        description: bio,
         district,
         pickup_policy,
         delivery_policy,
@@ -95,7 +100,11 @@ export default async function SellerStorePage() {
               My Storefront &amp; Branding
             </h1>
             <Badge className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-bold">
-              {isPro ? 'Pro Storefront' : 'Standard Storefront'}
+              {isProMax
+                ? 'Pro Max Storefront'
+                : isPro
+                ? 'Pro Storefront'
+                : 'Standard Storefront'}
             </Badge>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">

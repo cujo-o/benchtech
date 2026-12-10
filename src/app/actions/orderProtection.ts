@@ -154,7 +154,7 @@ export async function cancelUnshippedBuyerOrder(orderId: string) {
     .update({
       order_status: 'cancelled',
       status: 'cancelled',
-      delivery_status: 'cancelled',
+      delivery_status: 'not_delivered',
       payout_status: 'cancelled',
       updated_at: nowIso,
     })
@@ -163,12 +163,15 @@ export async function cancelUnshippedBuyerOrder(orderId: string) {
   const refundAmount = Number(order.total_amount || order.amount || 0)
   try {
     await adminClient.from('refunds').insert({
+      refund_number: `RF-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`,
       order_id: orderId,
       buyer_id: user.id,
+      seller_id: order.seller_id,
       amount: refundAmount,
-      status: 'pending',
+      status: 'requested',
       reason: 'Buyer cancelled before dispatch',
       created_at: nowIso,
+      updated_at: nowIso,
     })
   } catch {}
 

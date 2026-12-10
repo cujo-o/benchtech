@@ -2,16 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
-import { createClient as createAdminClient } from '@supabase/supabase-js'
-
-function getAdminDb() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  return createAdminClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
-}
+import { getAdminDb } from '@/lib/supabase/admin'
 
 export async function updateStoreProfile(formData: FormData) {
   const supabase = await createClient()
@@ -50,7 +41,6 @@ export async function updateStoreProfile(formData: FormData) {
     address,
     street_address: address,
     bio,
-    description: bio,
     delivery_policy: deliveryPolicy || null,
     pickup_policy: pickupPolicy || null,
     updated_at: new Date().toISOString(),

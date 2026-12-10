@@ -150,9 +150,10 @@ export default async function DeliveryDashboardPage({
       deliveryRef: `DL-${String(o.id).replace(/-/g, '').slice(0, 6).toUpperCase()}`,
       created_at: o.created_at,
       delivered_at: o.delivered_at,
+      order_status: o.order_status,
       delivery_status: o.delivery_status,
       delivery_method: o.delivery_method,
-      delivery_address: o.delivery_address,
+      delivery_address: o.delivery_area,
       delivery_area: o.delivery_area,
       delivery_exception: o.delivery_exception,
       courier_id: o.courier_id,
@@ -170,8 +171,9 @@ export default async function DeliveryDashboardPage({
       (o.courier_id === user.id ||
         (isAdmin &&
           (o.delivery_status === 'dispatched' ||
-            o.delivery_status === 'in_transit' ||
-            o.delivery_status === 'arrived')))
+            o.delivery_status === 'evidence_received' ||
+            o.order_status === 'in_transit' ||
+            o.order_status === 'arrived')))
   )
 
   const availablePool = allOrders.filter(

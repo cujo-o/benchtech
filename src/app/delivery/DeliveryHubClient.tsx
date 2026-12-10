@@ -41,6 +41,7 @@ export interface DeliveryOrderItem {
   deliveryRef: string
   created_at: string
   delivered_at?: string | null
+  order_status?: string | null
   delivery_status?: string | null
   delivery_method?: string | null
   delivery_address?: string | null
@@ -552,9 +553,19 @@ export function DeliveryHubClient({
               const orderRef =
                 order.order_number || order.payment_reference || order.id.slice(0, 8)
               const isVerified = order.delivery_status === 'verified'
-              const isInTransit = order.delivery_status === 'in_transit'
-              const isArrived = order.delivery_status === 'arrived'
-              const isException = order.delivery_status === 'exception'
+              const isArrived =
+                order.delivery_status === 'arrived' ||
+                order.delivery_status === 'evidence_received' ||
+                order.order_status === 'arrived'
+              const isInTransit =
+                !isArrived &&
+                (order.delivery_status === 'in_transit' ||
+                  order.order_status === 'in_transit' ||
+                  order.hasPickupEvidence)
+              const isException =
+                order.delivery_status === 'exception' ||
+                order.delivery_status === 'disputed' ||
+                Boolean(order.delivery_exception)
               const isAssignedToMe = order.courier_id === userId
               const canAct = isAssignedToMe || isAdmin
               const isBusy = busyOrderId === order.id

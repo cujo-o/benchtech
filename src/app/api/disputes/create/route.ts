@@ -101,7 +101,13 @@ export async function POST(request: Request) {
       .from('disputes')
       .select('id, case_number')
       .eq('order_id', order.id)
-      .in('status', ['open', 'opened', 'under_review', 'escalated'])
+      .in('status', [
+        'opened',
+        'awaiting_buyer_evidence',
+        'awaiting_seller_response',
+        'under_review',
+        'escalated',
+      ])
       .limit(1)
       .maybeSingle()
 

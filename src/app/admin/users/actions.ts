@@ -2,14 +2,10 @@
 
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
-import { createClient as createAdminClient } from '@supabase/supabase-js'
+import { getAdminDb } from '@/lib/supabase/admin'
 
 function getAdminClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  return createAdminClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
+  return getAdminDb()
 }
 
 async function checkAdmin(supabase: any) {
@@ -165,15 +161,19 @@ export async function toggleUserSuspension(userId: string, currentStatus: string
   await checkAdmin(supabase)
   const adminClient = getAdminClient()
 
-  const newStatus = currentStatus === 'suspended' ? 'active' : 'suspended'
+  const newVerificationState = currentStatus === 'suspended' ? 'verified' : 'suspended'
 
   const { error } = await adminClient
     .from('profiles')
-    .update({ status: newStatus, updated_at: new Date().toISOString() })
+    .update({
+      verification_state: newVerificationState,
+      ...(newVerificationState === 'suspended' ? { tech_trust_status: 'unverified' } : {}),
+      updated_at: new Date().toISOString(),
+    })
     .eq('id', userId)
 
   if (error) throw error
 
   revalidatePath('/admin/users')
-  revalidatePath('/admin/overview')
+  revalidatePath('/admin')
 }

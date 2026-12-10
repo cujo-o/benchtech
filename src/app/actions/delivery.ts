@@ -193,30 +193,6 @@ export async function createDeliveryJobFromOrder(
       })
       .eq('id', orderId)
 
-    try {
-      await adminDb.from('deliveries').upsert(
-        {
-          order_id: orderId,
-          seller_id: existingOrder.seller_id || user.id,
-          buyer_id: existingOrder.buyer_id,
-          pickup_address:
-            pickupAddress ||
-            profile?.street_address ||
-            profile?.district ||
-            'Abuja',
-          dropoff_address:
-            existingOrder.delivery_address ||
-            existingOrder.delivery_area ||
-            'Abuja',
-          status: 'ready_for_pickup',
-          otp_code: generatedOtp,
-          seller_notes: notes || null,
-          updated_at: now,
-        },
-        { onConflict: 'order_id' }
-      )
-    } catch {}
-
     await adminDb.from('audit_events').insert({
       actor_id: user.id,
       action: 'READY_FOR_PICKUP',
@@ -309,12 +285,6 @@ export async function claimDeliveryOrderAction(
       })
       .eq('id', orderId)
 
-    try {
-      await adminDb
-        .from('deliveries')
-        .update({ status: 'pickup_pending', updated_at: now })
-        .eq('order_id', orderId)
-    } catch {}
 
     await adminDb.from('audit_events').insert({
       actor_id: user.id,
@@ -386,17 +356,12 @@ export async function confirmPickupWithEvidenceAction(input: {
         courier_id: order.courier_id || user.id,
         courier_name: courierName,
         courier_phone: profile?.phone || null,
-        delivery_status: 'in_transit',
+        delivery_status: 'dispatched',
+        order_status: 'in_transit',
         updated_at: now,
       })
       .eq('id', orderId)
 
-    try {
-      await adminDb
-        .from('deliveries')
-        .update({ status: 'in_transit', updated_at: now })
-        .eq('order_id', orderId)
-    } catch {}
 
     await adminDb.from('audit_events').insert([
       {
@@ -466,15 +431,13 @@ export async function markDeliveryArrivedAction(
     const now = new Date().toISOString()
     await adminDb
       .from('orders')
-      .update({ delivery_status: 'arrived', updated_at: now })
+      .update({
+        delivery_status: 'evidence_received',
+        order_status: 'arrived',
+        updated_at: now,
+      })
       .eq('id', orderId)
 
-    try {
-      await adminDb
-        .from('deliveries')
-        .update({ status: 'arrived', updated_at: now })
-        .eq('order_id', orderId)
-    } catch {}
 
     await adminDb.from('audit_events').insert({
       actor_id: user.id,
@@ -629,12 +592,6 @@ export async function verifyDeliveryHandoverAction(formData: FormData): Promise<
       })
       .eq('id', orderId)
 
-    try {
-      await adminDb
-        .from('deliveries')
-        .update({ status: 'delivered', updated_at: now.toISOString() })
-        .eq('order_id', orderId)
-    } catch {}
 
     // Standardized Spec §26 event sequence + Delivery Partner Payable Earning
     await adminDb.from('audit_events').insert([
@@ -785,19 +742,13 @@ export async function reportDeliveryExceptionAction(
     await adminDb
       .from('orders')
       .update({
-        delivery_status: 'exception',
+        delivery_status: 'disputed',
         delivery_exception: exceptionText,
         payout_status: 'on_hold',
         updated_at: now,
       })
       .eq('id', orderId)
 
-    try {
-      await adminDb
-        .from('deliveries')
-        .update({ status: 'failed', updated_at: now })
-        .eq('order_id', orderId)
-    } catch {}
 
     await adminDb.from('audit_events').insert({
       actor_id: user.id,

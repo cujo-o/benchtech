@@ -110,6 +110,19 @@ export function VerificationReviewCard({ item }: { item: any }) {
         </Badge>
       </div>
 
+      {/* Escalated Auto-Verification Risk Reason (for extreme manual review cases) */}
+      {item.status === 'under_review' && item.action_required_note && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+          <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+          <div>
+            <span className="font-black uppercase tracking-wider text-[10px] block text-amber-700 dark:text-amber-400">
+              Escalated for Manual Review
+            </span>
+            <p className="mt-0.5 leading-relaxed">{item.action_required_note}</p>
+          </div>
+        </div>
+      )}
+
       {/* Details Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
         {/* Column 1: Identity & Representative */}
@@ -133,6 +146,12 @@ export function VerificationReviewCard({ item }: { item: any }) {
             <span className="text-slate-400">Legal Name:</span>{' '}
             <strong>{item.legal_name}</strong>
           </p>
+          {(item.email || item.business_email) && (
+            <p className="truncate">
+              <span className="text-slate-400">Email:</span>{' '}
+              <strong>{item.email || item.business_email}</strong>
+            </p>
+          )}
           <p>
             <span className="text-slate-400">DOB:</span> <strong>{item.date_of_birth || '—'}</strong>
           </p>

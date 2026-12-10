@@ -48,7 +48,13 @@ export default async function AdminLayout({
     adminDb
       .from('disputes')
       .select('id', { count: 'exact', head: true })
-      .in('status', ['open', 'opened', 'under_review', 'escalated']),
+      .in('status', [
+        'opened',
+        'awaiting_buyer_evidence',
+        'awaiting_seller_response',
+        'under_review',
+        'escalated',
+      ]),
     adminDb
       .from('audit_events')
       .select('id', { count: 'exact', head: true })

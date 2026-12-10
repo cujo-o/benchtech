@@ -227,6 +227,7 @@ export async function adminRefundOrder(orderId: string): Promise<void> {
   if (order) {
     try {
       await adminDb.from('refunds').insert({
+        refund_number: `RF-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`,
         order_id: orderId,
         buyer_id: order.buyer_id,
         seller_id: order.seller_id,
@@ -234,6 +235,7 @@ export async function adminRefundOrder(orderId: string): Promise<void> {
         status: 'approved',
         reason: 'Admin full refund arbitration',
         created_at: now,
+        updated_at: now,
       })
     } catch {}
   }
@@ -277,6 +279,7 @@ export async function adminPartialRefundOrder(formData: FormData): Promise<void>
 
   try {
     await adminDb.from('refunds').insert({
+      refund_number: `RF-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`,
       order_id: orderId,
       buyer_id: order.buyer_id,
       seller_id: order.seller_id,
@@ -284,6 +287,7 @@ export async function adminPartialRefundOrder(formData: FormData): Promise<void>
       status: 'approved',
       reason: `Partial refund: ${reason}`,
       created_at: now,
+      updated_at: now,
     })
   } catch {}
 
@@ -658,7 +662,7 @@ export async function adminToggleUserCapability(
       auditResult = updates.seller_plan
     } else if (capability === 'pro_max') {
       updates.seller_plan = enabled ? 'pro_max' : 'free'
-      updates.subscription_tier = enabled ? 'pro_max' : 'free'
+      updates.subscription_tier = enabled ? 'pro' : 'free'
       updates.subscription_plan = enabled ? 'pro_max' : 'free'
       updates.max_listings = 9999
       updates.listing_credits = enabled ? 75 : 5
@@ -1134,7 +1138,6 @@ export async function adminCreateTechSpinPrize(formData: FormData): Promise<void
       label,
       code,
       color,
-      discount_amount: discountAmount,
       is_active: true,
     })
   } catch {}
@@ -1343,11 +1346,11 @@ export async function updateSellerSubscription(
       ? 25
       : 5
 
-  await adminDb
+  const { error: planErr } = await adminDb
     .from('profiles')
     .update({
       seller_plan: normalizedTier,
-      subscription_tier: normalizedTier,
+      subscription_tier: normalizedTier === 'free' ? 'free' : 'pro',
       subscription_plan:
         normalizedTier === 'pro_max'
           ? 'pro_max'
@@ -1361,6 +1364,10 @@ export async function updateSellerSubscription(
       updated_at: new Date().toISOString(),
     })
     .eq('id', sellerId)
+
+  if (planErr) {
+    return { error: planErr.message }
+  }
 
   await adminDb.from('audit_events').insert({
     actor_id: user.id,

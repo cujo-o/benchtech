@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { getSellerListingBillingSummary } from '@/lib/seller/listingBilling'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -14,6 +15,8 @@ import {
   ArrowRight,
   Store,
   Megaphone,
+  Crown,
+  Gift,
 } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'
@@ -28,25 +31,31 @@ export default async function SellerDashboardPage() {
     redirect('/login?next=/seller/dashboard')
   }
 
-  const [{ data: profile }, { data: products }, { data: orders }, { data: enquiries }] =
-    await Promise.all([
-      supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
-      supabase
-        .from('products')
-        .select('id, title, price, status, condition, created_at')
-        .eq('seller_id', user.id)
-        .order('created_at', { ascending: false }),
-      supabase
-        .from('orders')
-        .select('*, product:products(title), buyer:profiles!orders_buyer_id_fkey(full_name, district)')
-        .eq('seller_id', user.id)
-        .order('created_at', { ascending: false }),
-      supabase
-        .from('enquiries')
-        .select('id, status')
-        .eq('seller_id', user.id)
-        .eq('status', 'new'),
-    ])
+  const [
+    { data: profile },
+    { data: products },
+    { data: orders },
+    { data: enquiries },
+    listingBilling,
+  ] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
+    supabase
+      .from('products')
+      .select('id, title, price, status, condition, created_at')
+      .eq('seller_id', user.id)
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('orders')
+      .select('*, product:products(title), buyer:profiles!orders_buyer_id_fkey(full_name, district)')
+      .eq('seller_id', user.id)
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('enquiries')
+      .select('id, status')
+      .eq('seller_id', user.id)
+      .eq('status', 'new'),
+    getSellerListingBillingSummary(user.id),
+  ])
 
   const allProducts = products || []
   const allOrders = orders || []
@@ -92,6 +101,26 @@ export default async function SellerDashboardPage() {
                 </Badge>
               </Link>
             )}
+            <Link href="/seller/subscription">
+              <Badge
+                className={`text-[10px] font-black flex items-center gap-1 cursor-pointer ${
+                  listingBilling.tier === 'pro_max'
+                    ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white'
+                    : listingBilling.tier === 'pro'
+                    ? 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300'
+                    : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                <Crown className="w-3 h-3" />
+                <span>
+                  {listingBilling.tier === 'pro_max'
+                    ? 'Pro Max'
+                    : listingBilling.tier === 'pro'
+                    ? 'Pro Seller'
+                    : 'Free Plan'}
+                </span>
+              </Badge>
+            </Link>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Manage your Abuja hardware inventory, dispatch paid orders, and track bank payouts.
@@ -112,6 +141,75 @@ export default async function SellerDashboardPage() {
             >
               <Store className="w-3.5 h-3.5" />
               <span>Public Store</span>
+            </Button>
+          </Link>
+        </div>
+      </div>
+
+      {/* Plan, Gifted Listings & Wallet Strip */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 flex-1 text-xs">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <Gift className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Free Listings Left
+              </p>
+              <p className="text-sm font-black text-slate-900 dark:text-white">
+                {listingBilling.remainingFreeCredits} Gifted
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+              <Wallet className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Ad &amp; Listing Wallet
+              </p>
+              <p className="text-sm font-black text-slate-900 dark:text-white">
+                ₦{listingBilling.walletBalanceNaira.toLocaleString()}
+              </p>
+            </div>
+          </div>
+
+          <div className="col-span-2 sm:col-span-1 flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-2xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
+              <Crown className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Extra Listing Rate
+              </p>
+              <p className="text-sm font-black text-slate-900 dark:text-white">
+                ₦{listingBilling.extraListingFeeNaira.toLocaleString()} / item
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Link href="/seller/wallet">
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs font-bold rounded-xl h-9 px-3.5 border-slate-200 dark:border-slate-700 cursor-pointer"
+            >
+              Top Up Wallet
+            </Button>
+          </Link>
+          <Link href="/seller/subscription">
+            <Button
+              size="sm"
+              className="bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-bold rounded-xl h-9 px-3.5 cursor-pointer"
+            >
+              {listingBilling.tier === 'pro_max'
+                ? 'Manage Pro Max'
+                : 'Upgrade Plan'}
             </Button>
           </Link>
         </div>

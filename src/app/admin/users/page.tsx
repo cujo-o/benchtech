@@ -1,20 +1,11 @@
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
-import { createClient as createAdminClient } from '@supabase/supabase-js'
+import { getAdminDb } from '@/lib/supabase/admin'
 import { Badge } from '@/components/ui/badge'
 import { UserActionsMenu } from './UserActionsMenu'
 import { Users, Search } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'
-
-function getAdminDb() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  return createAdminClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
-}
 
 export default async function AdminUsersPage({
   searchParams,
@@ -33,15 +24,27 @@ export default async function AdminUsersPage({
       data: { user: currentAdmin },
     },
     { data: profiles },
+    { data: authUsersData },
   ] = await Promise.all([
     supabase.auth.getUser(),
     adminDb
       .from('profiles')
       .select('*')
       .order('created_at', { ascending: false }),
+    adminDb.auth.admin.listUsers({ page: 1, perPage: 500 }),
   ])
 
-  const allUsers = profiles || []
+  const authEmailMap = new Map<string, string>()
+  for (const au of authUsersData?.users || []) {
+    if (au.id && au.email) {
+      authEmailMap.set(au.id, au.email.trim().toLowerCase())
+    }
+  }
+
+  const allUsers = (profiles || []).map((u) => ({
+    ...u,
+    email: u.email || authEmailMap.get(u.id) || null,
+  }))
 
   const getUserFlags = (u: any) => {
     const roles: string[] = Array.isArray(u.roles) ? u.roles : []

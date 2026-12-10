@@ -239,9 +239,12 @@ export default async function BuyerOrdersPage({
                   ? order.delivery_exception || 'Delivery Exception Reported'
                   : isDelivered
                   ? 'Delivered & Verified'
-                  : order.delivery_status === 'arrived'
+                  : order.delivery_status === 'arrived' ||
+                    order.delivery_status === 'evidence_received' ||
+                    order.order_status === 'arrived'
                   ? 'Courier Arrived — Inspect Before OTP'
                   : order.delivery_status === 'in_transit' ||
+                    order.order_status === 'in_transit' ||
                     order.delivery_status === 'dispatched'
                   ? 'In Transit — Inspect Before Giving OTP'
                   : 'Preparing for Abuja Dispatch'

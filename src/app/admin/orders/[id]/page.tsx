@@ -39,7 +39,6 @@ export default async function AdminOrderEvidenceChainPage({
 
   const [
     { data: order },
-    { data: deliveryRow },
     { data: disputes },
     { data: refunds },
     { data: ledgerRows },
@@ -57,7 +56,6 @@ export default async function AdminOrderEvidenceChainPage({
       )
       .eq('id', id)
       .maybeSingle(),
-    adminDb.from('deliveries').select('*').eq('order_id', id).maybeSingle(),
     adminDb
       .from('disputes')
       .select('*, evidence:dispute_evidence(*)')
@@ -221,7 +219,7 @@ export default async function AdminOrderEvidenceChainPage({
             )}
           </div>
           <p className="text-slate-500">
-            Pickup: {deliveryRow?.pickup_address || order.seller?.street_address || order.seller?.district || 'Abuja'}
+            Pickup: {String(preMeta.pickup_address || order.seller?.street_address || order.seller?.district || 'Abuja')}
           </p>
         </div>
 

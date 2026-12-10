@@ -112,16 +112,24 @@ export async function GET(request: NextRequest) {
           })
           .eq('id', user.id)
       } catch {}
-    } else if (isSellerIntent && existingProfile.role !== 'admin') {
-      try {
-        await adminDb
-          .from('profiles')
-          .update({
-            role: 'seller',
-            is_seller: true,
-          })
-          .eq('id', user.id)
-      } catch {}
+    } else {
+      const profilePatch: Record<string, unknown> = {}
+      if (!existingProfile.email && user.email) {
+        profilePatch.email = user.email.trim().toLowerCase()
+      }
+      if (isSellerIntent && existingProfile.role !== 'admin') {
+        profilePatch.role = 'seller'
+        profilePatch.is_seller = true
+      }
+      if (Object.keys(profilePatch).length > 0) {
+        profilePatch.updated_at = new Date().toISOString()
+        try {
+          await adminDb
+            .from('profiles')
+            .update(profilePatch)
+            .eq('id', user.id)
+        } catch {}
+      }
     }
 
     const onboarded = hasCompletedSellerOnboarding(existingProfile)
