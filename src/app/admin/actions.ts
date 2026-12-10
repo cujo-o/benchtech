@@ -515,6 +515,7 @@ export type UserCapabilityFlag =
   | 'buyer_only'
   | 'verified'
   | 'pro'
+  | 'pro_max'
   | 'suspended'
 
 export async function adminToggleUserCapability(
@@ -650,7 +651,21 @@ export async function adminToggleUserCapability(
       updates.seller_plan = enabled ? 'pro' : 'free'
       updates.subscription_tier = enabled ? 'pro' : 'free'
       updates.subscription_plan = enabled ? 'professional' : 'free'
+      updates.max_listings = 9999
+      updates.listing_credits = enabled ? 25 : 5
+      updates.max_images_per_listing = enabled ? 20 : 10
       auditAction = enabled ? 'admin_granted_pro_plan' : 'admin_revoked_pro_plan'
+      auditResult = updates.seller_plan
+    } else if (capability === 'pro_max') {
+      updates.seller_plan = enabled ? 'pro_max' : 'free'
+      updates.subscription_tier = enabled ? 'pro_max' : 'free'
+      updates.subscription_plan = enabled ? 'pro_max' : 'free'
+      updates.max_listings = 9999
+      updates.listing_credits = enabled ? 75 : 5
+      updates.max_images_per_listing = enabled ? 25 : 10
+      auditAction = enabled
+        ? 'admin_granted_pro_max_plan'
+        : 'admin_revoked_pro_max_plan'
       auditResult = updates.seller_plan
     } else if (capability === 'suspended') {
       updates.verification_state = enabled ? 'suspended' : 'verified'
@@ -688,6 +703,11 @@ export async function adminToggleUserCapability(
     revalidatePath('/admin/techpass')
     revalidatePath('/delivery')
     revalidatePath('/sellers')
+    revalidatePath('/seller/subscription')
+    revalidatePath('/seller/branches')
+    revalidatePath('/seller/team')
+    revalidatePath('/seller/intelligence')
+    revalidatePath('/seller/listings')
     revalidatePath('/admin')
 
     return { ok: true }

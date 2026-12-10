@@ -57,10 +57,15 @@ export default async function AdminUsersPage({
       roles.includes('seller') ||
       Boolean(u.business_name)
     const isVerified = u.tech_trust_status === 'verified'
+    const isProMax =
+      u.seller_plan === 'pro_max' ||
+      u.subscription_tier === 'pro_max' ||
+      u.subscription_plan === 'pro_max'
     const isPro =
-      u.seller_plan === 'pro' ||
-      u.subscription_tier === 'pro' ||
-      u.subscription_plan === 'professional'
+      !isProMax &&
+      (u.seller_plan === 'pro' ||
+        u.subscription_tier === 'pro' ||
+        u.subscription_plan === 'professional')
     const isSuspended = u.verification_state === 'suspended'
 
     return {
@@ -69,6 +74,7 @@ export default async function AdminUsersPage({
       isSeller,
       isVerified,
       isPro,
+      isProMax,
       isSuspended,
     }
   }
@@ -87,7 +93,8 @@ export default async function AdminUsersPage({
     if (roleFilter === 'sellers') return flags.isSeller
     if (roleFilter === 'deliverers') return flags.isDeliverer
     if (roleFilter === 'verified') return flags.isVerified
-    if (roleFilter === 'pro') return flags.isPro
+    if (roleFilter === 'pro') return flags.isPro || flags.isProMax
+    if (roleFilter === 'pro_max') return flags.isProMax
     if (roleFilter === 'admins') return flags.isAdmin
     return true
   })
@@ -104,7 +111,7 @@ export default async function AdminUsersPage({
             </h1>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Manage Admin, Seller, Deliverer, Buyer, Verification, and Pro Plan access from each user&apos;s menu.
+            Manage Admin, Seller, Deliverer, Buyer, Verification, Pro, and Pro Max plan access from each user&apos;s menu.
           </p>
         </div>
 
@@ -140,7 +147,17 @@ export default async function AdminUsersPage({
             label: `Sellers (${allUsers.filter((u) => getUserFlags(u).isSeller).length})`,
           },
           { id: 'verified', label: 'Verified Stores' },
-          { id: 'pro', label: 'Pro Sellers' },
+          {
+            id: 'pro',
+            label: `Pro Sellers (${allUsers.filter((u) => {
+              const f = getUserFlags(u)
+              return f.isPro || f.isProMax
+            }).length})`,
+          },
+          {
+            id: 'pro_max',
+            label: `Pro Max (${allUsers.filter((u) => getUserFlags(u).isProMax).length})`,
+          },
         ].map((tab) => (
           <Link
             key={tab.id}
@@ -251,8 +268,12 @@ export default async function AdminUsersPage({
                     </td>
 
                     <td className="py-3.5 px-4">
-                      {flags.isPro ? (
-                        <Badge className="bg-purple-50 text-purple-700 dark:bg-purple-950 dark:text-purple-300 text-[10px] font-bold">
+                      {flags.isProMax ? (
+                        <Badge className="bg-purple-600 text-white border border-purple-500 text-[10px] font-black">
+                          Pro Max
+                        </Badge>
+                      ) : flags.isPro ? (
+                        <Badge className="bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-bold">
                           Pro Seller
                         </Badge>
                       ) : (
@@ -271,6 +292,7 @@ export default async function AdminUsersPage({
                         isDeliverer={flags.isDeliverer}
                         isVerified={flags.isVerified}
                         isPro={flags.isPro}
+                        isProMax={flags.isProMax}
                         isSuspended={flags.isSuspended}
                       />
                     </td>

@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import {
   adminToggleUserCapability,
+  adminGiftListingCredits,
   type UserCapabilityFlag,
 } from '@/app/admin/actions'
 import {
@@ -15,6 +16,7 @@ import {
   User,
   ShieldCheck,
   Crown,
+  Gift,
   Ban,
   Loader2,
   X,
@@ -30,6 +32,7 @@ interface UserActionsMenuProps {
   isDeliverer: boolean
   isVerified: boolean
   isPro: boolean
+  isProMax: boolean
   isSuspended: boolean
 }
 
@@ -43,6 +46,7 @@ export function UserActionsMenu({
   isDeliverer,
   isVerified,
   isPro,
+  isProMax,
   isSuspended,
 }: UserActionsMenuProps) {
   const router = useRouter()
@@ -57,8 +61,9 @@ export function UserActionsMenu({
     left: number
   }>({ top: 0, left: 0 })
 
-  const [busyKey, setBusyKey] = useState<UserCapabilityFlag | null>(null)
+  const [busyKey, setBusyKey] = useState<UserCapabilityFlag | 'gift_credits' | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [successMsg, setSuccessMsg] = useState<string | null>(null)
 
   const [state, setState] = useState({
     admin: isAdmin,
@@ -66,6 +71,7 @@ export function UserActionsMenu({
     delivery: isDeliverer,
     verified: isVerified,
     pro: isPro,
+    pro_max: isProMax,
     suspended: isSuspended,
   })
 
@@ -80,9 +86,10 @@ export function UserActionsMenu({
       delivery: isDeliverer,
       verified: isVerified,
       pro: isPro,
+      pro_max: isProMax,
       suspended: isSuspended,
     })
-  }, [isAdmin, isSeller, isDeliverer, isVerified, isPro, isSuspended])
+  }, [isAdmin, isSeller, isDeliverer, isVerified, isPro, isProMax, isSuspended])
 
   useEffect(() => {
     if (!open) return
@@ -127,10 +134,11 @@ export function UserActionsMenu({
       return
     }
     setErrorMsg(null)
+    setSuccessMsg(null)
     const rect = buttonRef.current?.getBoundingClientRect()
     if (rect) {
       const menuWidth = 272
-      const estimatedHeight = 400
+      const estimatedHeight = 470
       const left = Math.max(
         12,
         Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 12)
@@ -158,6 +166,7 @@ export function UserActionsMenu({
     if (busyKey) return
     setBusyKey(capability)
     setErrorMsg(null)
+    setSuccessMsg(null)
 
     const prevState = { ...state }
 
@@ -173,6 +182,18 @@ export function UserActionsMenu({
         ...s,
         verified: nextValue,
         seller: nextValue ? true : s.seller,
+      }))
+    } else if (capability === 'pro') {
+      setState((s) => ({
+        ...s,
+        pro: nextValue,
+        pro_max: nextValue ? false : s.pro_max,
+      }))
+    } else if (capability === 'pro_max') {
+      setState((s) => ({
+        ...s,
+        pro_max: nextValue,
+        pro: nextValue ? false : s.pro,
       }))
     } else {
       setState((s) => ({
@@ -190,6 +211,28 @@ export function UserActionsMenu({
       return
     }
 
+    router.refresh()
+  }
+
+  async function handleQuickGiftListings() {
+    if (busyKey) return
+    setBusyKey('gift_credits')
+    setErrorMsg(null)
+    setSuccessMsg(null)
+
+    const res = await adminGiftListingCredits({
+      sellerId: userId,
+      creditsToAdd: 10,
+      reason: 'Admin quick gift (+10 listings)',
+    })
+    setBusyKey(null)
+
+    if (!res.success) {
+      setErrorMsg(res.error || 'Failed to gift listings.')
+      return
+    }
+
+    setSuccessMsg('Gifted +10 free listing credits!')
     router.refresh()
   }
 
@@ -236,6 +279,8 @@ export function UserActionsMenu({
               checked
                 ? flag === 'suspended'
                   ? 'bg-red-600 justify-end'
+                  : flag === 'pro_max'
+                  ? 'bg-purple-600 justify-end'
                   : 'bg-blue-600 justify-end'
                 : 'bg-slate-300 dark:bg-slate-700 justify-start'
             }`}
@@ -281,6 +326,12 @@ export function UserActionsMenu({
       {errorMsg && (
         <div className="mx-1 px-2.5 py-2 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 text-[11px] font-semibold text-red-700 dark:text-red-300">
           {errorMsg}
+        </div>
+      )}
+
+      {successMsg && (
+        <div className="mx-1 px-2.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+          {successMsg}
         </div>
       )}
 
@@ -355,11 +406,38 @@ export function UserActionsMenu({
 
         <ToggleRow
           flag="pro"
-          label="Pro Seller Plan"
+          label="Seller Pro Plan"
           checked={state.pro}
           icon={Crown}
+          accentClass="text-blue-600 dark:text-blue-400"
+        />
+
+        <ToggleRow
+          flag="pro_max"
+          label="Seller Pro Max Plan"
+          checked={state.pro_max}
+          icon={ShieldCheck}
           accentClass="text-purple-600 dark:text-purple-400"
         />
+
+        <button
+          type="button"
+          disabled={busyKey !== null}
+          onClick={handleQuickGiftListings}
+          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition cursor-pointer"
+        >
+          <span className="flex items-center gap-2.5 text-emerald-700 dark:text-emerald-400">
+            <Gift className="w-4 h-4 shrink-0" />
+            <span>Gift +10 Free Listings</span>
+          </span>
+          {busyKey === 'gift_credits' ? (
+            <Loader2 className="w-4 h-4 animate-spin text-emerald-600 shrink-0" />
+          ) : (
+            <span className="text-[10px] font-black text-emerald-600 dark:text-emerald-400">
+              +10
+            </span>
+          )}
+        </button>
       </div>
 
       {/* Account Safety Section */}
