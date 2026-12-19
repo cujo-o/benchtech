@@ -867,3 +867,204 @@ export async function adminMarkDeliveryEarningPaidAction(
 export const recordDeliveryException = reportDeliveryExceptionAction
 export const reportDeliveryException = reportDeliveryExceptionAction
 export const verifyDeliveryOTP = verifyDeliveryHandoverAction
+
+/**
+ * Item 3: Seller confirms stock availability & starts 24h dispatch SLA
+ */
+export async function sellerConfirmOrderAvailabilityAction(
+  orderId: string
+): Promise<{ success?: boolean; error?: string }> {
+  try {
+    const { user, adminDb, isAdmin } = await getAuthedContext()
+    const { data: order } = await adminDb
+      .from('orders')
+      .select('id, seller_id, order_number, order_status, delivery_status')
+      .eq('id', orderId)
+      .maybeSingle()
+
+    if (!order) return { error: 'Order not found.' }
+    if (order.seller_id !== user.id && !isAdmin) {
+      return { error: 'Forbidden: Only the order seller can confirm availability.' }
+    }
+    if (order.order_status === 'cancelled' || order.order_status === 'refunded') {
+      return { error: 'This order is already cancelled or refunded.' }
+    }
+    if (order.delivery_status !== 'not_delivered') {
+      return { success: true }
+    }
+
+    const now = new Date()
+    const dispatchDeadline = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString()
+
+    await adminDb
+      .from('orders')
+      .update({
+        order_status: 'confirmed',
+        updated_at: now.toISOString(),
+      })
+      .eq('id', orderId)
+
+    await adminDb.from('audit_events').insert({
+      actor_id: user.id,
+      action: 'SELLER_CONFIRMED_ORDER',
+      target_type: 'order',
+      target_id: orderId,
+      result: 'confirmed',
+      metadata: {
+        order_number: order.order_number,
+        confirmed_at: now.toISOString(),
+        dispatch_deadline_at: dispatchDeadline,
+      },
+    })
+
+    revalidatePath('/seller/orders')
+    revalidatePath(`/orders/${orderId}`)
+    revalidatePath('/orders')
+    revalidatePath(`/admin/orders/${orderId}`)
+    return { success: true }
+  } catch (err: unknown) {
+    return {
+      error: err instanceof Error ? err.message : 'Could not confirm order availability.',
+    }
+  }
+}
+
+/**
+ * Item 3 / Test Scenario #5: Seller reports unable to fulfil (before or after confirming, prior to dispatch).
+ * Cancels order, records approved refund for buyer, optionally marks listing out of stock, and escalates to Ops.
+ */
+export async function sellerReportUnableToFulfilAction(input: {
+  orderId: string
+  reason: string
+  markOutOfStock?: boolean
+}): Promise<{ success?: boolean; error?: string }> {
+  try {
+    const { user, adminDb, isAdmin } = await getAuthedContext()
+    const orderId = String(input.orderId || '').trim()
+    const reason = String(input.reason || 'Seller unable to fulfil order').trim().slice(0, 300)
+
+    const { data: order } = await adminDb
+      .from('orders')
+      .select(
+        'id, seller_id, buyer_id, product_id, order_number, amount, total_amount, order_status, delivery_status, payout_status'
+      )
+      .eq('id', orderId)
+      .maybeSingle()
+
+    if (!order) return { error: 'Order not found.' }
+    if (order.seller_id !== user.id && !isAdmin) {
+      return { error: 'Forbidden: Only the order seller can report non-fulfilment.' }
+    }
+    if (order.order_status === 'cancelled' || order.order_status === 'refunded') {
+      return { success: true }
+    }
+    if (order.delivery_status !== 'not_delivered') {
+      return {
+        error:
+          'This order has already been dispatched. Please contact Support or log a delivery exception.',
+      }
+    }
+
+    const now = new Date().toISOString()
+    const refundAmount = Number(order.total_amount || order.amount || 0)
+
+    await adminDb
+      .from('orders')
+      .update({
+        order_status: 'cancelled',
+        status: 'cancelled',
+        delivery_status: 'not_delivered',
+        payout_status: 'cancelled',
+        delivery_exception: `Seller unable to fulfil: ${reason}`,
+        updated_at: now,
+      })
+      .eq('id', orderId)
+
+    try {
+      await adminDb.from('refunds').insert({
+        refund_number: `RF-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`,
+        order_id: orderId,
+        buyer_id: order.buyer_id,
+        seller_id: order.seller_id,
+        amount: refundAmount,
+        status: 'approved',
+        reason: `Seller unable to fulfil: ${reason}`,
+        approved_at: now,
+        created_at: now,
+        updated_at: now,
+      })
+    } catch {}
+
+    // Prevent another buyer from ordering an unavailable item when seller marks out of stock
+    if (input.markOutOfStock && order.product_id) {
+      const { data: prod } = await adminDb
+        .from('products')
+        .select('id, specs')
+        .eq('id', order.product_id)
+        .maybeSingle()
+
+      if (prod) {
+        const specs = (prod.specs || {}) as Record<string, unknown>
+        await adminDb
+          .from('products')
+          .update({
+            status: 'paused',
+            specs: {
+              ...specs,
+              stock_quantity: 0,
+              last_stock_change_at: now,
+              last_stock_change_source: `seller_unable_to_fulfil:${order.order_number || orderId}`,
+            },
+            updated_at: now,
+          })
+          .eq('id', order.product_id)
+      }
+    }
+
+    await adminDb.from('audit_events').insert({
+      actor_id: user.id,
+      action: 'SELLER_UNABLE_TO_FULFIL',
+      target_type: 'order',
+      target_id: orderId,
+      result: 'cancelled',
+      metadata: {
+        order_number: order.order_number,
+        reason,
+        refund_amount: refundAmount,
+        marked_out_of_stock: Boolean(input.markOutOfStock),
+        reported_at: now,
+      },
+    })
+
+    try {
+      await adminDb.from('support_tickets').insert({
+        ticket_number: `NF-${Date.now().toString(36).toUpperCase().slice(-6)}`,
+        user_id: order.buyer_id,
+        order_id: orderId,
+        category: 'orders_payments',
+        queue: 'payments_disputes',
+        priority: 'P2',
+        status: 'open',
+        subject: `Seller Unable to Fulfil Order ${order.order_number || orderId.slice(0, 8)} — Refund Approved`,
+        summary: `Seller reported non-fulfilment before dispatch. Reason: ${reason}. Approved refund amount: ₦${refundAmount.toLocaleString()}.`,
+        next_action: 'Process Paystack refund to buyer and confirm completion.',
+        escalated_to_human: true,
+        created_at: now,
+        updated_at: now,
+      })
+    } catch {}
+
+    revalidatePath('/seller/orders')
+    revalidatePath('/seller/inventory')
+    revalidatePath('/orders')
+    revalidatePath(`/orders/${orderId}`)
+    revalidatePath('/admin/orders')
+    revalidatePath(`/admin/orders/${orderId}`)
+    revalidatePath('/admin/support-desk')
+    return { success: true }
+  } catch (err: unknown) {
+    return {
+      error: err instanceof Error ? err.message : 'Could not record non-fulfilment.',
+    }
+  }
+}

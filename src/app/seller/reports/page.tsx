@@ -1,7 +1,6 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { getPlatformPolicyConfig } from '@/lib/platformSettings'
-import { ProGate } from '@/components/seller/ProGate'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
 import { ReportsCsvExportButton } from './ReportsCsvExportButton'
@@ -77,11 +76,6 @@ export default async function ReportsPage() {
   const avgOrderValue = orderCount > 0 ? Math.round(grossSales / orderCount) : 0
 
   return (
-    <ProGate
-      profile={profile}
-      featureTitle="Financial & Tax Reports"
-      featureDescription="Generate exportable transaction summaries, commission fee breakdowns, and monthly earnings statements."
-    >
       <div className="space-y-6">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xs">
           <div>
@@ -89,8 +83,8 @@ export default async function ReportsPage() {
               <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
                 Business &amp; Sales Reports
               </h1>
-              <Badge className="bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-300 text-[10px] font-black uppercase">
-                Pro Feature
+              <Badge className="bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-[10px] font-black uppercase">
+                Included on All Plans
               </Badge>
             </div>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
@@ -199,6 +193,5 @@ export default async function ReportsPage() {
           </div>
         </Card>
       </div>
-    </ProGate>
   )
 }

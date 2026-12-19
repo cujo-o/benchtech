@@ -609,15 +609,67 @@ export async function settlePaystackTransaction(
     const sellerProf = sellerProfileMap.get(sellerId)
     const isPro = isProSellerProfile(sellerProf)
 
+    // Item 7: Check for a single qualifying Promote-a-Product ad attribution within attributionWindowDays
+    let attributedAd: {
+      campaignId: string
+      productId: string
+      adEventId: string
+      adRatePercentage: number
+    } | null = null
+
+    try {
+      const groupProdIds = groupItems.map((gi) => gi.id)
+      const windowStart = new Date(
+        Date.now() - (policy.attributionWindowDays || 7) * 24 * 60 * 60 * 1000
+      ).toISOString()
+
+      const { data: activePromos } = await adminDb
+        .from('ad_campaigns')
+        .select('id, ad_rate_percentage, ad_campaign_products!inner(product_id)')
+        .eq('seller_id', sellerId)
+        .eq('type', 'promote_product')
+        .eq('status', 'active')
+        .in('ad_campaign_products.product_id', groupProdIds)
+
+      const promoCampaignIds = (activePromos || []).map((c: any) => String(c.id))
+      if (promoCampaignIds.length > 0) {
+        const { data: adEv } = await adminDb
+          .from('ad_events')
+          .select('id, campaign_id, product_id')
+          .in('campaign_id', promoCampaignIds)
+          .in('product_id', groupProdIds)
+          .eq('is_valid', true)
+          .in('event_type', ['click', 'view', 'add_to_cart'])
+          .gte('created_at', windowStart)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+
+        if (adEv) {
+          const matchedCamp = (activePromos || []).find(
+            (c: any) => String(c.id) === String(adEv.campaign_id)
+          )
+          attributedAd = {
+            campaignId: String(adEv.campaign_id),
+            productId: String(adEv.product_id),
+            adEventId: String(adEv.id),
+            adRatePercentage: Number(
+              matchedCamp?.ad_rate_percentage || policy.promoteAdFeeRate || 2.5
+            ),
+          }
+        }
+      }
+    } catch {}
+
     const split = calculateOrderSplit({
       amount: groupGross,
       deliveryFee: groupDeliveryFee,
       deliveryPartnerSplitPercent: policy.deliveryPartnerSplitPercent,
       isProSeller: isPro,
-      isAttributedAd: false,
+      isAttributedAd: Boolean(attributedAd),
       standardCommissionRate: policy.standardCommissionRate,
       proCommissionRate: policy.proCommissionRate,
-      promoteAdFeeRate: policy.promoteAdFeeRate,
+      promoteAdFeeRate: attributedAd?.adRatePercentage || policy.promoteAdFeeRate,
     })
 
     const orderNumber = generateOrderNumber()
@@ -645,6 +697,7 @@ export async function settlePaystackTransaction(
         amount: groupGross,
         total_amount: groupGross,
         marketplace_fee: split.marketplaceFee,
+        ad_fee: split.adFee,
         seller_payout: split.netSellerPayout,
         payment_reference: reference,
         payment_status: 'verified',
@@ -670,6 +723,24 @@ export async function settlePaystackTransaction(
     }
 
     createdOrderIds.push(insertedOrder.id)
+
+    // Record auditable Promote-a-Product attribution (max 1 per order — prevents duplicate attribution)
+    if (attributedAd && split.adFee > 0) {
+      try {
+        await adminDb.from('ad_attributions').insert({
+          campaign_id: attributedAd.campaignId,
+          product_id: attributedAd.productId,
+          seller_id: sellerId,
+          order_id: insertedOrder.id,
+          ad_event_id: attributedAd.adEventId,
+          gmv_amount: split.productSubtotal,
+          ad_fee_percentage: attributedAd.adRatePercentage,
+          ad_fee_charged: split.adFee,
+          settled: true,
+          created_at: now,
+        })
+      } catch {}
+    }
 
     // Re-read live stock and decrement atomically with oversell flagging
     try {

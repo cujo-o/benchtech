@@ -1,7 +1,6 @@
 'use client'
 
 import { useEffect } from 'react'
-import { createClient } from '@/lib/supabase/client'
 
 export function ProductViewTracker({ productId }: { productId: string }) {
   useEffect(() => {
@@ -30,14 +29,13 @@ export function ProductViewTracker({ productId }: { productId: string }) {
       if (sessionStorage.getItem(sessionKey)) return
       sessionStorage.setItem(sessionKey, 'true')
 
-      const supabase = createClient()
-      supabase
-        .rpc('increment_product_views', { p_id: productId })
-        .then(({ error }) => {
-          if (error) {
-            console.error('Failed to log product view:', error.message)
-          }
-        })
+      // Server-side bot-filtered and 30-minute deduplicated view counter
+      fetch('/api/products/view', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ productId }),
+        keepalive: true,
+      }).catch(() => {})
     } catch {}
   }, [productId])
 

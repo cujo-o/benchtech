@@ -100,7 +100,7 @@ export default async function SellerAnalyticsPage() {
               </Badge>
             </div>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Live performance metrics, verified non-refunded sales, and inventory valuations.
+              Observed BenchTech platform activity — excludes cancelled/refunded orders and deduplicates rapid refreshes &amp; bots.
             </p>
           </div>
 
@@ -108,7 +108,7 @@ export default async function SellerAnalyticsPage() {
             variant="outline"
             className="text-xs font-bold gap-1.5 py-1.5 px-3 border-slate-200 dark:border-slate-700"
           >
-            <Calendar className="w-3.5 h-3.5 text-slate-400" /> Live Data
+            <Calendar className="w-3.5 h-3.5 text-slate-400" /> All-Time BenchTech Data (WAT)
           </Badge>
         </div>
 

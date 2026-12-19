@@ -5,6 +5,7 @@ import { getAdminDb, isAdminProfile } from '@/lib/supabase/admin'
 import { Navbar } from '@/components/Navbar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { DisputeAppealPanel } from './DisputeAppealPanel'
 import {
   ShieldAlert,
   Clock,
@@ -71,21 +72,30 @@ export default async function DisputeDetailPage({
     redirect('/orders')
   }
 
-  // Fetch real 3-way operational evidence audit events
-  const { data: orderAudits } = await adminDb
-    .from('audit_events')
-    .select('id, action, result, metadata, created_at')
-    .eq('target_id', dispute.order_id)
-    .in('action', [
-      'READY_FOR_PICKUP',
-      'PICKUP_EVIDENCE_SUBMITTED',
-      'DELIVERY_PROOF_SUBMITTED',
-      'courier_verified_delivery_handover',
-      'courier_reported_delivery_exception',
-      'delivery_partner_earning_payable',
-    ])
-    .order('created_at', { ascending: false })
-    .limit(30)
+  // Fetch real 3-way operational evidence audit events + any existing appeal by this user
+  const [{ data: orderAudits }, { data: existingAppeal }] = await Promise.all([
+    adminDb
+      .from('audit_events')
+      .select('id, action, result, metadata, created_at')
+      .eq('target_id', dispute.order_id)
+      .in('action', [
+        'READY_FOR_PICKUP',
+        'PICKUP_EVIDENCE_SUBMITTED',
+        'DELIVERY_PROOF_SUBMITTED',
+        'courier_verified_delivery_handover',
+        'courier_reported_delivery_exception',
+        'delivery_partner_earning_payable',
+      ])
+      .order('created_at', { ascending: false })
+      .limit(30),
+    adminDb
+      .from('audit_events')
+      .select('id')
+      .eq('action', 'dispute_appeal_requested')
+      .eq('target_id', dispute.id)
+      .eq('actor_id', user.id)
+      .maybeSingle(),
+  ])
 
   const audits = orderAudits || []
   const preDispatchEv = audits.find((a) => a.action === 'READY_FOR_PICKUP')
@@ -535,31 +545,63 @@ export default async function DisputeDetailPage({
 
             {/* Reply Input Form — Hidden Once Closed */}
             {!isClosed ? (
-              <form
-                action="/api/disputes/message"
-                method="POST"
-                className="pt-2 flex gap-2"
-              >
-                <input type="hidden" name="disputeId" value={dispute.id} />
-                <input
-                  type="text"
-                  name="message"
-                  required
-                  placeholder="Type your response to the arbitrator..."
-                  className="flex-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 font-medium"
-                />
-                <Button
-                  type="submit"
-                  size="sm"
-                  className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl px-4 h-10 cursor-pointer gap-1.5"
+              <div className="space-y-2.5 pt-2">
+                {dispute.seller_response_deadline && (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-400 flex items-center gap-1.5 font-semibold">
+                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      Seller response deadline:{' '}
+                      {new Date(dispute.seller_response_deadline).toLocaleString('en-NG', {
+                        dateStyle: 'medium',
+                        timeStyle: 'short',
+                      })}
+                    </span>
+                  </p>
+                )}
+                <form
+                  action="/api/disputes/message"
+                  method="POST"
+                  className="flex gap-2"
                 >
-                  <Send className="w-3.5 h-3.5" /> Send
-                </Button>
-              </form>
+                  <input type="hidden" name="disputeId" value={dispute.id} />
+                  <input
+                    type="text"
+                    name="message"
+                    required
+                    placeholder="Type your response to the arbitrator..."
+                    className="flex-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 font-medium"
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl px-4 h-10 cursor-pointer gap-1.5"
+                  >
+                    <Send className="w-3.5 h-3.5" /> Send
+                  </Button>
+                </form>
+              </div>
             ) : (
-              <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-2 border-t border-slate-100 dark:border-slate-800">
-                This dispute case is closed and no longer accepts new replies.
-              </p>
+              <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                {dispute.resolution_notes && (
+                  <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs space-y-1">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                      Arbitration Decision &amp; Basis
+                    </p>
+                    <p className="text-slate-700 dark:text-slate-200 leading-relaxed">
+                      {dispute.resolution_notes}
+                    </p>
+                  </div>
+                )}
+                <p className="text-xs text-slate-500 dark:text-slate-400 text-center">
+                  This dispute case is closed and no longer accepts new direct replies.
+                </p>
+                {(dispute.buyer_id === user.id || dispute.seller_id === user.id) && (
+                  <DisputeAppealPanel
+                    disputeId={dispute.id}
+                    alreadyAppealed={Boolean(existingAppeal)}
+                  />
+                )}
+              </div>
             )}
           </div>
 

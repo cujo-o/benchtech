@@ -238,6 +238,14 @@ export async function adminRefundOrder(orderId: string): Promise<void> {
         reason: 'admin_full_refund',
       })
     } catch {}
+
+    // Reverse any settled ad attribution on refunded orders so ROAS & ad billing stay accurate
+    try {
+      await adminDb
+        .from('ad_attributions')
+        .update({ settled: false })
+        .eq('order_id', orderId)
+    } catch {}
   }
 
   await adminDb.from('audit_events').insert({
@@ -929,16 +937,28 @@ export async function adminDeleteProduct(productId: string): Promise<void> {
 export async function adminResolveDispute(
   disputeId: string,
   orderId: string,
-  resolution: 'release_to_seller' | 'refund_buyer'
+  resolution: 'release_to_seller' | 'refund_buyer',
+  options?: {
+    faultAttribution?: 'seller' | 'delivery_provider' | 'buyer' | 'shared_or_undetermined'
+    resolutionNotes?: string
+  }
 ): Promise<void> {
   const { user, adminDb } = await requireAdmin()
+  const now = new Date().toISOString()
+  const faultTag = options?.faultAttribution || (resolution === 'refund_buyer' ? 'seller' : 'buyer')
+  const reasonText = (options?.resolutionNotes || '').trim()
 
   await adminDb
     .from('disputes')
     .update({
       status: 'resolved',
       resolution,
-      resolved_at: new Date().toISOString(),
+      resolution_notes:
+        reasonText ||
+        `Arbitration decision (${resolution.replace(/_/g, ' ')}) — attributed to: ${faultTag.replace(/_/g, ' ')}.`,
+      resolved_by: user.id,
+      resolved_at: now,
+      updated_at: now,
     })
     .eq('id', disputeId)
 
@@ -950,7 +970,7 @@ export async function adminResolveDispute(
 
   await adminDb
     .from('orders')
-    .update({ dispute_status: 'resolved' })
+    .update({ dispute_status: 'resolved', updated_at: now })
     .eq('id', orderId)
 
   await adminDb.from('audit_events').insert({
@@ -959,9 +979,16 @@ export async function adminResolveDispute(
     target_type: 'dispute',
     target_id: disputeId,
     result: resolution,
+    metadata: {
+      order_id: orderId,
+      fault_attribution: faultTag,
+      resolution_notes: reasonText || null,
+      resolved_at: now,
+    },
   })
 
   revalidatePath('/admin/disputes')
+  revalidatePath(`/disputes/${disputeId}`)
   revalidatePath('/admin/orders')
 }
 

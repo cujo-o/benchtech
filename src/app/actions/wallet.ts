@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server'
 import { getAdminDb } from '@/lib/supabase/admin'
 import { getPlatformPolicyConfig } from '@/lib/platformSettings'
 import { NIGERIAN_BANKS } from '@/lib/verification/provider'
+import { assertSellerFinancialAccess } from '@/lib/seller/rbac'
 
 export async function resolveSellerBankNuban(params: {
   bankName: string
@@ -64,6 +65,16 @@ export async function updateBankAccount(params: {
 
   if (!user) {
     return { success: false, error: 'Please sign in to update bank details.' }
+  }
+
+  // Server-side RBAC: block unauthorized delegated staff from altering payout bank destination
+  const rbac = await assertSellerFinancialAccess(
+    user.id,
+    user.email,
+    'update_bank_account'
+  )
+  if (!rbac.allowed) {
+    return { success: false, error: rbac.error }
   }
 
   const cleanBank = (params.bankName || '').trim()
@@ -154,6 +165,16 @@ export async function requestPayout(params: { amount: number }) {
 
   if (!user) {
     return { success: false, error: 'Please sign in to withdraw funds.' }
+  }
+
+  // Server-side RBAC: block unauthorized delegated staff from initiating bank withdrawals
+  const rbac = await assertSellerFinancialAccess(
+    user.id,
+    user.email,
+    'request_bank_withdrawal'
+  )
+  if (!rbac.allowed) {
+    return { success: false, error: rbac.error }
   }
 
   const policy = await getPlatformPolicyConfig()

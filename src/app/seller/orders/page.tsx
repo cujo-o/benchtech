@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { EarlyPayoutModal } from '@/app/seller/payouts/EarlyPayoutModal'
 import { DispatchModal } from './DispatchModal'
+import { OrderLifecycleControls } from './OrderLifecycleControls'
 import { respondToBuyingRequestAction } from '@/app/seller/proActions'
 import {
   Package,
@@ -326,12 +327,66 @@ export default async function SellerOrdersPage({
                         image: null,
                       },
                     ]
+              const isCancelled =
+                order.order_status === 'cancelled' || order.status === 'cancelled'
+              const isRefunded =
+                order.order_status === 'refunded' || order.status === 'refunded'
+              const isConfirmed = order.order_status === 'confirmed'
               const isDelivered =
                 order.delivery_status === 'verified' || order.order_status === 'delivered'
               const isDispatched =
                 order.delivery_status === 'dispatched' ||
-                order.delivery_status === 'pickup_pending' ||
+                order.delivery_status === 'evidence_received' ||
+                order.order_status === 'in_transit' ||
+                order.order_status === 'arrived' ||
                 isDelivered
+
+              const confirmDeadline = new Date(
+                new Date(order.created_at).getTime() + 24 * 60 * 60 * 1000
+              ).toLocaleString('en-NG', {
+                month: 'short',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+              })
+
+              const nextActionBanner = isCancelled
+                ? {
+                    tone: 'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-900 text-red-800 dark:text-red-300',
+                    text: order.delivery_exception || 'Order cancelled — refund initiated for buyer.',
+                  }
+                : isRefunded
+                ? {
+                    tone: 'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-900 text-red-800 dark:text-red-300',
+                    text: 'Order refunded — proceeds reversed.',
+                  }
+                : order.payout_status === 'paid'
+                ? {
+                    tone: 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-300',
+                    text: 'Completed — Net proceeds released to your payout balance.',
+                  }
+                : isDelivered
+                ? {
+                    tone: 'bg-blue-50 dark:bg-blue-950/30 border-blue-200 dark:border-blue-900 text-blue-800 dark:text-blue-300',
+                    text:
+                      order.dispute_status && order.dispute_status !== 'none'
+                        ? 'Action Required: Buyer opened a dispute — respond with evidence promptly.'
+                        : 'Delivery verified — 72-hour buyer inspection period is running.',
+                  }
+                : isDispatched
+                ? {
+                    tone: 'bg-indigo-50 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-900 text-indigo-800 dark:text-indigo-300',
+                    text: 'Handed to courier — buyer will verify physical device with 6-digit OTP upon arrival.',
+                  }
+                : isConfirmed
+                ? {
+                    tone: 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900 text-amber-900 dark:text-amber-200',
+                    text: `Next Action: Package device, upload pre-dispatch photos, and mark Ready for Dispatch (Target: ${confirmDeadline}).`,
+                  }
+                : {
+                    tone: 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900 text-amber-900 dark:text-amber-200',
+                    text: `Next Action: Confirm stock availability before ${confirmDeadline}, or report Unable to Fulfil immediately.`,
+                  }
 
               let daysLeft = 0
               if (order.protection_ends_at) {
@@ -453,21 +508,47 @@ export default async function SellerOrdersPage({
                     </div>
                   </div>
 
+                  {/* Next Required Action & SLA Strip */}
+                  <div
+                    className={`px-3.5 py-2.5 rounded-2xl border text-[11px] font-semibold ${nextActionBanner.tone}`}
+                  >
+                    {nextActionBanner.text}
+                  </div>
+
                   {/* Actions */}
                   <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
                     <div className="text-xs text-slate-400 flex items-center gap-1.5">
                       <Truck className="w-3.5 h-3.5" />
                       <span>
-                        Fulfillment:{' '}
+                        Stage:{' '}
                         <strong className="text-slate-700 dark:text-slate-300 capitalize">
-                          {order.delivery_status?.replace('_', ' ') || 'Pending'}
+                          {isCancelled
+                            ? 'Cancelled'
+                            : isRefunded
+                            ? 'Refunded'
+                            : isDelivered
+                            ? 'Delivered'
+                            : isDispatched
+                            ? order.order_status === 'arrived'
+                              ? 'Courier Arrived'
+                              : 'In Transit'
+                            : isConfirmed
+                            ? 'Confirmed — Preparing Dispatch'
+                            : 'Awaiting Seller Confirmation'}
                         </strong>
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      {!isDispatched && (
-                        <DispatchModal order={order} />
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!isDispatched && !isCancelled && !isRefunded && (
+                        <>
+                          <OrderLifecycleControls
+                            orderId={order.id}
+                            orderNumber={order.order_number}
+                            orderStatus={order.order_status}
+                          />
+                          <DispatchModal order={order} />
+                        </>
                       )}
 
                       {isDelivered && (

@@ -251,7 +251,6 @@ export function SellerSidebar({ profile }: SellerSidebarProps) {
           label: 'Inventory Manager',
           href: '/seller/inventory',
           icon: Boxes,
-          pro: true,
         },
         {
           label: 'Multi-Branch Stores',
@@ -281,7 +280,6 @@ export function SellerSidebar({ profile }: SellerSidebarProps) {
           label: 'Sales Reports',
           href: '/seller/reports',
           icon: FileText,
-          pro: true,
         },
         {
           label: 'Customer Directory',

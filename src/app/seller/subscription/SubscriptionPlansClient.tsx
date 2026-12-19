@@ -607,6 +607,39 @@ export function SubscriptionPlansClient({
           </table>
         </div>
       </div>
+
+      {/* Commercial Continuity, Expiry & Credit Policy (Item 8 / Test Scenario #12) */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs space-y-3 text-xs">
+        <h3 className="text-sm font-black text-slate-900 dark:text-white">
+          Billing, Expiry &amp; Listing Continuity Policy
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-slate-600 dark:text-slate-300 leading-relaxed">
+          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 space-y-1">
+            <p className="font-bold text-slate-900 dark:text-white">
+              If Your Plan Expires or Downgrades
+            </p>
+            <p className="text-[11px]">
+              Your existing published listings stay live and all open orders and pending payouts continue unaffected. New orders revert to the Free commission rate (7%) and paid-tier tools pause until renewed.
+            </p>
+          </div>
+          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 space-y-1">
+            <p className="font-bold text-slate-900 dark:text-white">
+              Unlimited Listings &amp; Gifted Credits
+            </p>
+            <p className="text-[11px]">
+              Every tier includes unlimited product listings. Gifted credits (5 Free, 25 Pro, 75 Pro Max + any admin gifts or prepaid packs) are used first; additional listings deduct ₦{extraListingFeeNaira.toLocaleString()} from your Seller Wallet.
+            </p>
+          </div>
+          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 space-y-1">
+            <p className="font-bold text-slate-900 dark:text-white">
+              Ad &amp; Listing Credits
+            </p>
+            <p className="text-[11px]">
+              Monthly promotional wallet bonuses and gifted listing credits are marketplace credits for ads and listing fees only — they have no cash withdrawal value. Essential inventory and basic sales reports remain free on all plans.
+            </p>
+          </div>
+        </div>
+      </div>
     </div>
   )
 }
