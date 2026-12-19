@@ -6,6 +6,7 @@ import {
   recordOrderPaymentCaptureLedger,
 } from '@/lib/finance/calculator'
 import { deductOrderInventoryStock } from '@/lib/inventory/stockSafety'
+import { sendOrderStatusNotificationEmail } from '@/lib/notifications/orderEmail'
 
 export interface PaystackTransactionData {
   reference: string
@@ -829,6 +830,24 @@ export async function settlePaystackTransaction(
         },
       },
     ])
+
+    await sendOrderStatusNotificationEmail({
+      recipientUserId: sellerId,
+      orderId: insertedOrder.id,
+      orderNumber,
+      event: 'payment_confirmed_seller',
+      subject: `New Paid Order ${orderNumber} — Confirm Availability Within 24 Hours`,
+      headline: 'New Paid Order Received',
+      summary:
+        'A buyer has completed payment for your listing(s). Please confirm stock availability and prepare pre-dispatch evidence in Seller Orders within 24 hours.',
+      ctaPath: '/seller/orders',
+      ctaLabel: 'Open Seller Orders',
+      details: [
+        { label: 'Items', value: `${groupItems.length} product line(s)` },
+        { label: 'Net Seller Payout', value: `₦${Number(split.netSellerPayout || 0).toLocaleString()}` },
+        { label: 'Delivery Area', value: rawArea || 'Abuja' },
+      ],
+    })
 
     groupIndex += 1
   }

@@ -200,11 +200,14 @@ export async function adminRefundOrder(orderId: string): Promise<void> {
 
   const { data: order } = await adminDb
     .from('orders')
-    .select('id, buyer_id, seller_id, total_amount, amount, payment_reference')
+    .select(
+      'id, order_number, buyer_id, seller_id, total_amount, amount, seller_payout, payout_status, payment_reference'
+    )
     .eq('id', orderId)
     .maybeSingle()
 
   const refundAmount = Number(order?.total_amount || order?.amount || 0)
+  const wasPayoutAlreadySettled = order?.payout_status === 'paid'
 
   await adminDb
     .from('orders')
@@ -216,7 +219,93 @@ export async function adminRefundOrder(orderId: string): Promise<void> {
     })
     .eq('id', orderId)
 
+  let postPayoutRecovery:
+    | {
+        clawbackAmount: number
+        offsetFromAvailable: number
+        remainingRecoveryOwed: number
+      }
+    | null = null
+
   if (order) {
+    // Scenario #15: Refund / chargeback after seller payout was already settled
+    if (wasPayoutAlreadySettled && order.seller_id) {
+      const clawbackAmount = Math.max(
+        0,
+        Number(order.seller_payout || refundAmount)
+      )
+      if (clawbackAmount > 0) {
+        const { data: sellerProf } = await adminDb
+          .from('profiles')
+          .select('available_payout')
+          .eq('id', order.seller_id)
+          .maybeSingle()
+
+        const currentAvailable = Math.max(
+          0,
+          Number(sellerProf?.available_payout || 0)
+        )
+        const offsetFromAvailable = Math.min(currentAvailable, clawbackAmount)
+        const remainingRecoveryOwed = Math.max(
+          0,
+          clawbackAmount - offsetFromAvailable
+        )
+
+        if (offsetFromAvailable > 0) {
+          await adminDb
+            .from('profiles')
+            .update({
+              available_payout: currentAvailable - offsetFromAvailable,
+              updated_at: now,
+            })
+            .eq('id', order.seller_id)
+        }
+
+        postPayoutRecovery = {
+          clawbackAmount,
+          offsetFromAvailable,
+          remainingRecoveryOwed,
+        }
+
+        await adminDb.from('audit_events').insert({
+          actor_id: user.id,
+          action: 'post_payout_refund_clawback',
+          target_type: 'order',
+          target_id: orderId,
+          result: remainingRecoveryOwed > 0 ? 'recovery_pending' : 'offset_recovered',
+          metadata: {
+            order_number: order.order_number || orderId,
+            seller_id: order.seller_id,
+            clawback_amount: clawbackAmount,
+            offset_from_available: offsetFromAvailable,
+            remaining_recovery_owed: remainingRecoveryOwed,
+            recorded_at: now,
+          },
+        })
+
+        try {
+          await adminDb.from('support_tickets').insert({
+            ticket_number: `CB-${Date.now().toString(36).toUpperCase().slice(-6)}`,
+            user_id: order.seller_id,
+            order_id: orderId,
+            category: 'orders_payments',
+            queue: 'payments_disputes',
+            priority: 'P1',
+            status: 'open',
+            subject: `Post-Payout Refund / Clawback Recovery: ${order.order_number || orderId.slice(0, 8)}`,
+            summary: `Order was refunded after seller payout settlement. Clawback target: ₦${clawbackAmount.toLocaleString()} (₦${offsetFromAvailable.toLocaleString()} offset from available balance; ₦${remainingRecoveryOwed.toLocaleString()} remaining recovery owed).`,
+            next_action:
+              remainingRecoveryOwed > 0
+                ? 'Hold next seller settlement or collect balance recovery.'
+                : 'Full clawback recovered from available seller wallet balance.',
+            escalated_to_human: true,
+            created_at: now,
+            updated_at: now,
+          })
+        } catch {}
+      }
+    }
+
     try {
       await adminDb.from('refunds').insert({
         refund_number: `RF-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`,
@@ -225,7 +314,9 @@ export async function adminRefundOrder(orderId: string): Promise<void> {
         seller_id: order.seller_id,
         amount: refundAmount,
         status: 'approved',
-        reason: 'Admin full refund arbitration',
+        reason: wasPayoutAlreadySettled
+          ? 'Admin post-payout refund / chargeback recovery'
+          : 'Admin full refund arbitration',
         created_at: now,
         updated_at: now,
       })
@@ -254,7 +345,11 @@ export async function adminRefundOrder(orderId: string): Promise<void> {
     target_type: 'order',
     target_id: orderId,
     result: 'refunded',
-    metadata: { amount: refundAmount },
+    metadata: {
+      amount: refundAmount,
+      was_payout_already_settled: wasPayoutAlreadySettled,
+      post_payout_recovery: postPayoutRecovery,
+    },
   })
 
   revalidatePath('/admin/orders')

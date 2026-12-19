@@ -8,6 +8,7 @@ import {
   isDelivererProfile,
 } from '@/lib/supabase/admin'
 import { getPlatformPolicyConfig } from '@/lib/platformSettings'
+import { sendOrderStatusNotificationEmail } from '@/lib/notifications/orderEmail'
 
 async function getAuthedContext() {
   const supabase = await createClient()
@@ -217,6 +218,25 @@ export async function createDeliveryJobFromOrder(
         },
       },
     })
+
+    if (existingOrder.buyer_id) {
+      await sendOrderStatusNotificationEmail({
+        recipientUserId: existingOrder.buyer_id,
+        orderId,
+        orderNumber: jobNumber,
+        event: 'dispatched',
+        subject: `Order ${jobNumber} Dispatched — Inspect Before Sharing OTP`,
+        headline: 'Your Order Has Been Dispatched',
+        summary:
+          'The seller has prepared and dispatched your device. Please inspect the hardware against the recorded specifications on arrival before sharing your 6-digit Handover OTP with the courier.',
+        ctaPath: `/orders/${orderId}`,
+        ctaLabel: 'Track Order & View Handover OTP',
+        details: [
+          { label: 'Delivery Reference', value: deliveryRef },
+          ...(courierName ? [{ label: 'Courier', value: courierName }] : []),
+        ],
+      })
+    }
 
     revalidatePath('/seller/orders')
     revalidatePath('/seller/dashboard')
@@ -674,6 +694,52 @@ export async function verifyDeliveryHandoverAction(formData: FormData): Promise<
     revalidatePath('/orders')
     revalidatePath(`/orders/${orderId}`)
 
+    const orderRef = order.order_number || `SB-${orderId.slice(0, 8).toUpperCase()}`
+    const protectionHours = protectionDays * 24
+
+    await Promise.all([
+      order.buyer_id
+        ? sendOrderStatusNotificationEmail({
+            recipientUserId: order.buyer_id,
+            orderId,
+            orderNumber: orderRef,
+            event: 'delivery_verified_buyer',
+            subject: `Delivery Verified for Order ${orderRef} — ${protectionHours}-Hour Protection Active`,
+            headline: 'Delivery Handover Verified',
+            summary: `Your delivery handover has been confirmed. Your ${protectionHours}-hour Buyer Protection inspection window is now active—verify all hardware specs and open a dispute before it closes if anything does not match.`,
+            ctaPath: `/orders/${orderId}`,
+            ctaLabel: 'View Order & Protection Window',
+            details: [
+              { label: 'Protection Window', value: `${protectionHours} hours` },
+              {
+                label: 'Window Closes',
+                value: new Date(protectionEnds).toLocaleString('en-NG'),
+              },
+            ],
+          })
+        : Promise.resolve(),
+      order.seller_id
+        ? sendOrderStatusNotificationEmail({
+            recipientUserId: order.seller_id,
+            orderId,
+            orderNumber: orderRef,
+            event: 'delivery_verified_seller',
+            subject: `Handover Verified for Order ${orderRef} — Payout Hold Started`,
+            headline: 'Buyer Handover Confirmed',
+            summary: `The buyer has verified delivery of order ${orderRef}. Your payout is now in the ${protectionHours}-hour Buyer Protection Hold and becomes available automatically once the inspection window closes without a dispute.`,
+            ctaPath: '/seller/payouts',
+            ctaLabel: 'Track Payout Schedule',
+            details: [
+              { label: 'Protection Hold', value: `${protectionHours} hours` },
+              {
+                label: 'Estimated Release',
+                value: new Date(protectionEnds).toLocaleString('en-NG'),
+              },
+            ],
+          })
+        : Promise.resolve(),
+    ])
+
     return { success: true, partnerEarning }
   } catch (err: unknown) {
     return {
@@ -878,7 +944,7 @@ export async function sellerConfirmOrderAvailabilityAction(
     const { user, adminDb, isAdmin } = await getAuthedContext()
     const { data: order } = await adminDb
       .from('orders')
-      .select('id, seller_id, order_number, order_status, delivery_status')
+      .select('id, seller_id, buyer_id, order_number, order_status, delivery_status')
       .eq('id', orderId)
       .maybeSingle()
 
@@ -916,6 +982,28 @@ export async function sellerConfirmOrderAvailabilityAction(
         dispatch_deadline_at: dispatchDeadline,
       },
     })
+
+    if (order.buyer_id) {
+      const orderRef = order.order_number || `SB-${orderId.slice(0, 8).toUpperCase()}`
+      await sendOrderStatusNotificationEmail({
+        recipientUserId: order.buyer_id,
+        orderId,
+        orderNumber: orderRef,
+        event: 'seller_confirmed',
+        subject: `Order ${orderRef} Confirmed — Preparing for Abuja Dispatch`,
+        headline: 'Seller Confirmed Your Order',
+        summary:
+          'The seller has verified stock availability and is now preparing your item for dispatch within the 24-hour SLA.',
+        ctaPath: `/orders/${orderId}`,
+        ctaLabel: 'Track Order Status',
+        details: [
+          {
+            label: 'Target Dispatch Window',
+            value: `Before ${new Date(dispatchDeadline).toLocaleString('en-NG')}`,
+          },
+        ],
+      })
+    }
 
     revalidatePath('/seller/orders')
     revalidatePath(`/orders/${orderId}`)
@@ -1053,6 +1141,26 @@ export async function sellerReportUnableToFulfilAction(input: {
         updated_at: now,
       })
     } catch {}
+
+    if (order.buyer_id) {
+      const orderRef = order.order_number || `SB-${orderId.slice(0, 8).toUpperCase()}`
+      await sendOrderStatusNotificationEmail({
+        recipientUserId: order.buyer_id,
+        orderId,
+        orderNumber: orderRef,
+        event: 'unable_to_fulfil',
+        subject: `Order ${orderRef} Cancelled — Full Refund Approved`,
+        headline: 'Order Cancelled & Refund Approved',
+        summary:
+          'The seller reported they are unable to fulfil this order prior to dispatch. Your order has been cancelled and a full refund has been approved for processing by BenchTech Operations.',
+        ctaPath: `/orders/${orderId}`,
+        ctaLabel: 'View Refund & Order Status',
+        details: [
+          { label: 'Refund Amount', value: `₦${refundAmount.toLocaleString()}` },
+          { label: 'Seller Reason', value: reason },
+        ],
+      })
+    }
 
     revalidatePath('/seller/orders')
     revalidatePath('/seller/inventory')

@@ -165,6 +165,91 @@ export default async function EditSellerListingPage({
           </div>
         </div>
 
+        {/* Optional Genuine Promotional Pricing */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800">
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              Original Reference Price (₦, Optional Discount)
+            </label>
+            <input
+              type="number"
+              name="originalPrice"
+              min={0}
+              defaultValue={product.specs?.original_price || ''}
+              placeholder="Leave empty to remove discount"
+              className="w-full h-10 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              Offer Expiry Date &amp; Time (Auto-hides after expiry)
+            </label>
+            <input
+              type="datetime-local"
+              name="promoExpiresAt"
+              defaultValue={
+                product.specs?.promo_expires_at
+                  ? new Date(product.specs.promo_expires_at).toISOString().slice(0, 16)
+                  : ''
+              }
+              className="w-full h-10 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+            />
+          </div>
+        </div>
+
+        {(product.category || '').toLowerCase() === 'networking' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div>
+              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                Device Type
+              </label>
+              <input
+                type="text"
+                name="netDeviceType"
+                defaultValue={product.specs?.device_type || ''}
+                placeholder="e.g. 5G CPE Router"
+                className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                Supported Standards
+              </label>
+              <input
+                type="text"
+                name="netStandard"
+                defaultValue={product.specs?.network_standard || ''}
+                placeholder="e.g. Wi-Fi 6E / Starlink"
+                className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                Ports
+              </label>
+              <input
+                type="text"
+                name="netPorts"
+                defaultValue={product.specs?.ports || ''}
+                placeholder="e.g. 4x Gigabit LAN"
+                className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                Frequency Bands / SIMs
+              </label>
+              <input
+                type="text"
+                name="netBands"
+                defaultValue={product.specs?.coverage_bands || ''}
+                placeholder="e.g. Dual-Band, All SIMs"
+                className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+              />
+            </div>
+          </div>
+        )}
+
         {/* Hardware Specifications */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
           <div>

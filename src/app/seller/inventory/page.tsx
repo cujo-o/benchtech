@@ -39,6 +39,10 @@ export default async function InventoryPage() {
         : p.stock !== null && p.stock !== undefined
         ? Number(p.stock)
         : 1
+    const threshold =
+      sp.low_stock_threshold !== null && sp.low_stock_threshold !== undefined
+        ? Math.max(1, Number(sp.low_stock_threshold))
+        : 2
     return {
       id: p.id,
       title: p.title,
@@ -46,6 +50,7 @@ export default async function InventoryPage() {
       category: p.category,
       price: Number(p.price || 0),
       stock_quantity: qty,
+      low_stock_threshold: threshold,
       status: p.status || 'published',
       imageUrl: Array.isArray(p.images) ? p.images[0] || null : null,
     }
@@ -56,7 +61,10 @@ export default async function InventoryPage() {
     (p) => p.status === 'sold' || p.stock_quantity <= 0
   ).length
   const lowStockCount = normalized.filter(
-    (p) => p.status !== 'sold' && p.stock_quantity > 0 && p.stock_quantity <= 2
+    (p) =>
+      p.status !== 'sold' &&
+      p.stock_quantity > 0 &&
+      p.stock_quantity <= p.low_stock_threshold
   ).length
   const inStockCount = totalCount - outOfStockCount
 

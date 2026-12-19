@@ -16,6 +16,7 @@ interface InventoryItem {
   category?: string | null
   price: number
   stock_quantity: number
+  low_stock_threshold?: number
   status: string
   imageUrl?: string | null
 }
@@ -26,6 +27,7 @@ export function InventoryManagerClient({ items }: { items: InventoryItem[] }) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editPrice, setEditPrice] = useState(0)
   const [editStock, setEditStock] = useState(0)
+  const [editThreshold, setEditThreshold] = useState(2)
   const [editStatus, setEditStatus] = useState<'published' | 'draft' | 'hidden'>('published')
   const [savingId, setSavingId] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
@@ -43,6 +45,7 @@ export function InventoryManagerClient({ items }: { items: InventoryItem[] }) {
     setEditingId(item.id)
     setEditPrice(item.price)
     setEditStock(item.stock_quantity)
+    setEditThreshold(item.low_stock_threshold ?? 2)
     setEditStatus(
       item.status === 'hidden' || item.status === 'draft' ? item.status : 'published'
     )
@@ -56,6 +59,7 @@ export function InventoryManagerClient({ items }: { items: InventoryItem[] }) {
       productId,
       price: editPrice,
       stockQuantity: editStock,
+      lowStockThreshold: editThreshold,
       status: editStatus,
     })
     setSavingId(null)
@@ -102,7 +106,8 @@ export function InventoryManagerClient({ items }: { items: InventoryItem[] }) {
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
             {filtered.length > 0 ? (
               filtered.map((item) => {
-                const isLow = item.stock_quantity <= 2 && item.stock_quantity > 0
+                const threshold = item.low_stock_threshold ?? 2
+                const isLow = item.stock_quantity <= threshold && item.stock_quantity > 0
                 const isOut = item.stock_quantity <= 0 || item.status === 'sold'
                 const isEditing = editingId === item.id
 
@@ -138,15 +143,34 @@ export function InventoryManagerClient({ items }: { items: InventoryItem[] }) {
                     </td>
                     <td className="py-3.5 font-bold text-slate-900 dark:text-white">
                       {isEditing ? (
-                        <input
-                          type="number"
-                          min={0}
-                          value={editStock}
-                          onChange={(e) => setEditStock(Number(e.target.value))}
-                          className="w-20 h-8 px-2 rounded-lg bg-slate-50 dark:bg-slate-800 border border-blue-400 font-bold"
-                        />
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            min={0}
+                            value={editStock}
+                            onChange={(e) => setEditStock(Number(e.target.value))}
+                            title="Available Stock"
+                            className="w-16 h-8 px-2 rounded-lg bg-slate-50 dark:bg-slate-800 border border-blue-400 font-bold"
+                          />
+                          <input
+                            type="number"
+                            min={1}
+                            max={50}
+                            value={editThreshold}
+                            onChange={(e) => setEditThreshold(Number(e.target.value))}
+                            title="Low-Stock Alert Threshold"
+                            className="w-14 h-8 px-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-amber-400 text-[11px] font-semibold"
+                          />
+                        </div>
                       ) : (
-                        `${item.stock_quantity} unit${item.stock_quantity === 1 ? '' : 's'}`
+                        <div>
+                          <span>
+                            {item.stock_quantity} unit{item.stock_quantity === 1 ? '' : 's'}
+                          </span>
+                          <span className="block text-[10px] font-normal text-slate-400">
+                            Alert &le; {threshold}
+                          </span>
+                        </div>
                       )}
                     </td>
                     <td className="py-3.5">

@@ -353,6 +353,31 @@ export default async function SellerPromotionsPage() {
           </table>
         </div>
       </div>
+
+      {/* Advertising Charging, Attribution & Refund Rules */}
+      <div className="bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 space-y-3">
+        <h2 className="text-sm font-black text-slate-900 dark:text-white">
+          Advertising Charging, Attribution &amp; Refund Rules
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+          <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800">
+            <p className="font-bold text-slate-900 dark:text-white mb-1">
+              Pay-When-You-Sell Attribution (2.5%)
+            </p>
+            <p>
+              An order is attributed when a buyer purchases a promoted listing within the 7-day attribution window while the campaign is active. Each order carries at most one attribution charge. If an attributed order is cancelled or fully refunded, the ad fee attribution is reversed.
+            </p>
+          </div>
+          <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800">
+            <p className="font-bold text-slate-900 dark:text-white mb-1">
+              Sponsored Search Billing &amp; Budget Caps
+            </p>
+            <p>
+              Clicks are billed from your prepaid promotion wallet up to your daily budget cap. Automated bot traffic and duplicate rapid clicks are filtered before charging. Budgets cap spend and do not guarantee a fixed number of impressions, clicks, or completed sales.
+            </p>
+          </div>
+        </div>
+      </div>
     </div>
   )
 }

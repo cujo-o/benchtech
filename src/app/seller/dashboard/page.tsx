@@ -80,6 +80,20 @@ export default async function SellerDashboardPage() {
     .filter((o) => o.order_status === 'completed' || o.payout_status === 'paid')
     .reduce((sum, o) => sum + Number(o.seller_payout || 0), 0)
 
+  // Item 12: Separate, honest readiness milestones (never conflates form completion with approval)
+  const hasStorefrontSetup = Boolean(profile?.business_name && (profile?.bio || profile?.district))
+  const hasBankLinked = Boolean(profile?.bank_name && profile?.account_number)
+  const hasFirstListing = activeListingsCount > 0
+  const verificationStatusLabel = isVerified
+    ? 'Verified'
+    : profile?.verification_state === 'under_review' || profile?.tech_trust_status === 'pending'
+    ? 'Under Review'
+    : profile?.verification_state === 'action_required'
+    ? 'Action Required'
+    : 'Not Submitted'
+  const showReadinessChecklist =
+    !isVerified || !hasStorefrontSetup || !hasBankLinked || !hasFirstListing
+
   return (
     <div className="space-y-6">
       {/* Top Store Banner */}
@@ -145,6 +159,103 @@ export default async function SellerDashboardPage() {
           </Link>
         </div>
       </div>
+
+      {/* Store Readiness & Setup Status (distinct tracks: setup vs verification approval) */}
+      {showReadinessChecklist && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-5 shadow-xs space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-black text-slate-900 dark:text-white">
+                Store Readiness &amp; Verification Status
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Account setup tasks and BenchTech verification review are tracked independently so your store status is always accurate.
+              </p>
+            </div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0">
+              {[hasStorefrontSetup, hasBankLinked, isVerified, hasFirstListing].filter(Boolean).length} of 4 Complete
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+            <Link
+              href="/seller/store"
+              className="flex items-center justify-between gap-2 p-3 rounded-2xl border border-slate-100 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 transition-colors"
+            >
+              <div className="min-w-0">
+                <p className="font-bold text-slate-900 dark:text-white truncate">1. Storefront Profile</p>
+                <p className={`text-[11px] font-semibold ${hasStorefrontSetup ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                  {hasStorefrontSetup ? 'Configured' : 'Add store bio & district'}
+                </p>
+              </div>
+              {hasStorefrontSetup ? (
+                <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+              ) : (
+                <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+              )}
+            </Link>
+
+            <Link
+              href="/seller/payouts"
+              className="flex items-center justify-between gap-2 p-3 rounded-2xl border border-slate-100 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 transition-colors"
+            >
+              <div className="min-w-0">
+                <p className="font-bold text-slate-900 dark:text-white truncate">2. Payout Bank</p>
+                <p className={`text-[11px] font-semibold ${hasBankLinked ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                  {hasBankLinked ? 'Bank Linked' : 'Add Nigerian bank'}
+                </p>
+              </div>
+              {hasBankLinked ? (
+                <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+              ) : (
+                <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+              )}
+            </Link>
+
+            <Link
+              href="/seller/onboarding"
+              className="flex items-center justify-between gap-2 p-3 rounded-2xl border border-slate-100 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 transition-colors"
+            >
+              <div className="min-w-0">
+                <p className="font-bold text-slate-900 dark:text-white truncate">3. Seller Verification</p>
+                <p
+                  className={`text-[11px] font-semibold ${
+                    isVerified
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : verificationStatusLabel === 'Action Required'
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-amber-600 dark:text-amber-400'
+                  }`}
+                >
+                  {verificationStatusLabel}
+                </p>
+              </div>
+              {isVerified ? (
+                <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+              ) : (
+                <Clock className="w-4 h-4 text-amber-500 shrink-0" />
+              )}
+            </Link>
+
+            <Link
+              href="/seller/listings/new"
+              className="flex items-center justify-between gap-2 p-3 rounded-2xl border border-slate-100 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 transition-colors"
+            >
+              <div className="min-w-0">
+                <p className="font-bold text-slate-900 dark:text-white truncate">4. First Listing</p>
+                <p className={`text-[11px] font-semibold ${hasFirstListing ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                  {hasFirstListing ? `${activeListingsCount} Live` : 'Publish a device'}
+                </p>
+              </div>
+              {hasFirstListing ? (
+                <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+              ) : (
+                <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+              )}
+            </Link>
+          </div>
+        </div>
+      )}
 
       {/* Plan, Gifted Listings & Wallet Strip */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">

@@ -819,6 +819,7 @@ export async function quickUpdateProductAction(input: {
   productId: string
   price: number
   stockQuantity: number
+  lowStockThreshold?: number
   status: 'published' | 'draft' | 'hidden'
 }): Promise<{ success?: boolean; error?: string }> {
   try {
@@ -827,6 +828,10 @@ export async function quickUpdateProductAction(input: {
 
     const price = Math.round(Number(input.price || 0))
     const stockQuantity = Math.max(0, Math.floor(Number(input.stockQuantity || 0)))
+    const lowStockThreshold =
+      input.lowStockThreshold !== undefined
+        ? Math.max(1, Math.min(50, Math.floor(Number(input.lowStockThreshold || 2))))
+        : undefined
     if (price <= 0) return { error: 'Price must be greater than zero.' }
 
     const { data: prod } = await adminDb
@@ -839,9 +844,15 @@ export async function quickUpdateProductAction(input: {
       return { error: 'Product not found or access denied.' }
     }
 
-    const nextSpecs = {
+    const now = new Date().toISOString()
+    const nextSpecs: Record<string, unknown> = {
       ...((prod.specs as Record<string, unknown> | null) || {}),
       stock_quantity: stockQuantity,
+      last_stock_change_at: now,
+      last_stock_change_source: `inventory_edit:${user.id}`,
+    }
+    if (lowStockThreshold !== undefined) {
+      nextSpecs.low_stock_threshold = lowStockThreshold
     }
 
     await adminDb
@@ -850,7 +861,7 @@ export async function quickUpdateProductAction(input: {
         price,
         specs: nextSpecs,
         status: input.status,
-        updated_at: new Date().toISOString(),
+        updated_at: now,
       })
       .eq('id', input.productId)
       .eq('seller_id', storeOwnerId)

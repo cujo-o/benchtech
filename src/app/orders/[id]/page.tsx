@@ -580,7 +580,7 @@ export default async function OrderDetailsPage({
                     ? `Buyer inspection coverage runs until ${protectionEndsDate.toLocaleDateString(
                         'en-NG'
                       )}.`
-                    : 'This order has completed its inspection window.'}
+                    : 'The 72-hour BenchTech inspection window has closed. If your device develops a fault within a stated seller or manufacturer warranty, open a Warranty Support Claim below.'}
                 </p>
               </div>
 
@@ -603,6 +603,16 @@ export default async function OrderDetailsPage({
                       className="text-xs font-bold rounded-xl h-10 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 cursor-pointer"
                     >
                       Report Hardware Issue
+                    </Button>
+                  </Link>
+                ) : isBuyer ? (
+                  <Link href={`/help?topic=warranty&order=${encodeURIComponent(orderRef)}`}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="text-xs font-bold rounded-xl h-10 border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300 cursor-pointer"
+                    >
+                      Open Warranty Claim
                     </Button>
                   </Link>
                 ) : null}
