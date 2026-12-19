@@ -491,7 +491,7 @@ export default async function AdminOrderEvidenceChainPage({
         {/* Seller Product Payout & Refund Controls */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 space-y-3">
           <h2 className="font-black text-sm flex items-center gap-2">
-            <Wallet className="w-4 h-4 text-emerald-600" /> Seller Escrow &amp; Refund Controls
+            <Wallet className="w-4 h-4 text-emerald-600" /> Seller Payout Hold &amp; Refund Controls
           </h2>
           {!isPaidOut && !isRefunded ? (
             <div className="space-y-3">

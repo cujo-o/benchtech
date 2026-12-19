@@ -4,13 +4,16 @@ import { createClient } from '@/lib/supabase/server'
 import { Navbar } from '@/components/Navbar'
 import { BuyerSidebar } from '@/components/storefront/BuyerSidebar'
 import { ProductImageGallery } from '@/components/storefront/ProductImageGallery'
+import { SellerVerificationBadges } from '@/components/storefront/SellerVerificationBadges'
 import { ProductViewTracker } from '@/components/products/ProductViewTracker'
 import { BuyingRequestModal } from '@/components/products/BuyingRequestModal'
+import { ReportListingButton } from '@/components/products/ReportListingButton'
 import { AddToCartButton } from '@/components/cart/AddToCartButton'
 import { CompareButton } from '@/components/CompareButton'
 import { CompareDrawer } from '@/components/CompareDrawer'
 import { ShareButton } from '@/components/storefront/ShareButton'
 import { formatSpecLabel } from '@/lib/specs/categorySpecs'
+import { getActiveDealPricing } from '@/lib/promotions/dealPricing'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -25,6 +28,7 @@ import {
   CheckCircle2,
   LogIn,
   Package,
+  Clock,
 } from 'lucide-react'
 import type { Metadata } from 'next'
 
@@ -64,8 +68,8 @@ export async function generateMetadata({
   return {
     title: `${product.title} — ₦${Number(product.price).toLocaleString()} | BenchTech Abuja`,
     description: `Buy ${product.title} (${
-      product.condition?.replace(/_/g, ' ') || 'Verified'
-    }) in Abuja with 7-day physical inspection protection.`,
+      product.condition?.replace(/_/g, ' ') || 'Listed'
+    }) in Abuja with 72-hour post-delivery buyer inspection protection.`,
   }
 }
 
@@ -88,7 +92,7 @@ export default async function ProductDetailPage({
     supabase
       .from('products')
       .select(
-        '*, profiles!products_seller_id_fkey(id, business_name, full_name, district, tech_trust_status, bio)'
+        '*, profiles!products_seller_id_fkey(id, business_name, full_name, district, tech_trust_status, verification_state, seller_type, bank_verified, cac_number, phone, bio)'
       )
       .eq('id', id)
       .maybeSingle(),
@@ -165,8 +169,21 @@ export default async function ProductDetailPage({
         'product_verification',
         'description',
         'stock_quantity',
+        'spec_source',
+        'ownership_declared',
+        'original_price',
+        'promo_expires_at',
+        'promo_note',
+        'last_stock_change_at',
+        'last_stock_change_source',
       ].includes(key)
   )
+  const deal = getActiveDealPricing(
+    product.price,
+    (product.specs || {}) as Record<string, unknown>
+  )
+  const hasOwnershipProof =
+    product.specs?.product_verification === 'evidence_submitted'
   const stockCount = Math.max(
     1,
     Number(product.stock_quantity ?? product.specs?.stock_quantity ?? 1)
@@ -231,13 +248,31 @@ export default async function ProductDetailPage({
                     {product.title}
                   </h1>
 
-                  <div className="flex items-baseline gap-3 pt-1">
-                    <span className="text-2xl sm:text-3xl font-black text-blue-600 dark:text-blue-400">
-                      ₦{Number(product.price || 0).toLocaleString()}
-                    </span>
-                    <span className="text-xs text-slate-400 font-semibold">
-                      • {stockCount} in stock
-                    </span>
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex flex-wrap items-baseline gap-3">
+                      <span className="text-2xl sm:text-3xl font-black text-blue-600 dark:text-blue-400">
+                        ₦{Number(product.price || 0).toLocaleString()}
+                      </span>
+                      {deal.hasActiveDeal && deal.originalPrice && (
+                        <span className="text-base sm:text-lg font-bold text-slate-400 line-through">
+                          ₦{deal.originalPrice.toLocaleString()}
+                        </span>
+                      )}
+                      {deal.hasActiveDeal && (
+                        <Badge className="bg-emerald-600 text-white border-none text-[10px] font-black uppercase">
+                          {deal.discountPercent}% OFF &bull; Save ₦{deal.amountSaved.toLocaleString()}
+                        </Badge>
+                      )}
+                      <span className="text-xs text-slate-400 font-semibold">
+                        &bull; {stockCount} in stock
+                      </span>
+                    </div>
+                    {deal.hasActiveDeal && deal.expiresLabel && (
+                      <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        <span>Promotional price ends {deal.expiresLabel}</span>
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -289,7 +324,7 @@ export default async function ProductDetailPage({
                 ) : (
                   <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 space-y-3">
                     <p className="text-xs text-slate-600 dark:text-slate-300 font-medium">
-                      Sign in to your BenchTech account to purchase this device with 7-day inspection protection, add it to your cart, or compare specifications.
+                      Sign in to your BenchTech account to purchase this device with 72-hour post-delivery buyer inspection protection, add it to your cart, or compare specifications.
                     </p>
                     <div className="flex items-center gap-2.5">
                       <Link
@@ -320,7 +355,7 @@ export default async function ProductDetailPage({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300">
                   <div className="flex items-center gap-2">
                     <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    <span>7-Day Buyer Inspection Escrow</span>
+                    <span>72-Hour Buyer Protection Hold</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <Truck className="w-3.5 h-3.5 text-blue-600 shrink-0" />
@@ -330,37 +365,49 @@ export default async function ProductDetailPage({
               </div>
 
               {/* Seller Information Card */}
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-xs flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-11 h-11 rounded-2xl bg-blue-600 text-white font-black text-sm flex items-center justify-center shrink-0">
-                    {sellerName[0]?.toUpperCase() || 'S'}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-black text-sm text-slate-900 dark:text-white truncate">
-                        {sellerName}
-                      </span>
-                      {isVerifiedSeller && (
-                        <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      )}
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-xs space-y-3.5">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-11 h-11 rounded-2xl bg-blue-600 text-white font-black text-sm flex items-center justify-center shrink-0">
+                      {sellerName[0]?.toUpperCase() || 'S'}
                     </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
-                      <MapPin className="w-3 h-3 shrink-0" />
-                      <span className="truncate">{district}, Abuja</span>
-                    </p>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-black text-sm text-slate-900 dark:text-white truncate">
+                          {sellerName}
+                        </span>
+                        {isVerifiedSeller && (
+                          <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
+                        <MapPin className="w-3 h-3 shrink-0" />
+                        <span className="truncate">{district}, Abuja</span>
+                      </p>
+                    </div>
                   </div>
+
+                  <Link href={`/sellers/${product.seller_id}`} className="shrink-0">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="text-xs font-bold rounded-xl h-9 px-3.5 border-slate-200 dark:border-slate-700 gap-1.5 cursor-pointer"
+                    >
+                      <Store className="w-3.5 h-3.5" />
+                      <span>Visit Store</span>
+                    </Button>
+                  </Link>
                 </div>
 
-                <Link href={`/sellers/${product.seller_id}`} className="shrink-0">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="text-xs font-bold rounded-xl h-9 px-3.5 border-slate-200 dark:border-slate-700 gap-1.5 cursor-pointer"
-                  >
-                    <Store className="w-3.5 h-3.5" />
-                    <span>Visit Store</span>
-                  </Button>
-                </Link>
+                {(isVerifiedSeller || hasOwnershipProof) && (
+                  <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800">
+                    <SellerVerificationBadges
+                      seller={sellerProfile}
+                      hasOwnershipProof={hasOwnershipProof}
+                      showNote
+                    />
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -368,10 +415,18 @@ export default async function ProductDetailPage({
           {/* Hardware Specifications & Description Section */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs space-y-4">
-              <h2 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white flex items-center gap-2">
-                <Cpu className="w-4 h-4 text-blue-600" />
-                <span>Technical Specifications</span>
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white flex items-center gap-2">
+                  <Cpu className="w-4 h-4 text-blue-600" />
+                  <span>Technical Specifications</span>
+                </h2>
+                <Badge
+                  variant="outline"
+                  className="text-[10px] font-bold text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700"
+                >
+                  Seller-Reported Specifications
+                </Badge>
+              </div>
 
               {specEntries.length > 0 ? (
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
@@ -391,7 +446,7 @@ export default async function ProductDetailPage({
                 </div>
               ) : (
                 <p className="text-xs text-slate-400">
-                  Standard manufacturer configuration. Inspect physical specifications upon handover.
+                  No structured specifications listed by seller. Inspect physical specifications upon handover.
                 </p>
               )}
             </div>
@@ -410,8 +465,15 @@ export default async function ProductDetailPage({
                 </p>
                 <p className="flex items-center gap-1.5">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>7-day post-delivery buyer protection window</span>
+                  <span>72-hour post-delivery buyer inspection protection window</span>
                 </p>
+              </div>
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+                <ReportListingButton
+                  productId={product.id}
+                  productTitle={product.title}
+                  isAuthenticated={Boolean(user)}
+                />
               </div>
             </div>
           </div>

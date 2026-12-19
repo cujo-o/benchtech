@@ -80,7 +80,7 @@ export function StorefrontEditorClient({
   )
   const [pickupPolicy, setPickupPolicy] = useState<string>(
     profile?.pickup_policy ||
-      'Physical inspection upon delivery with 7-day buyer protection.'
+      'Physical inspection upon delivery with 72-hour buyer protection.'
   )
 
   const [uploadingBanner, setUploadingBanner] = useState(false)

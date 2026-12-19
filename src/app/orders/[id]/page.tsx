@@ -492,7 +492,7 @@ export default async function OrderDetailsPage({
                     Awaiting Seller Dispatch in Abuja
                   </p>
                   <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Payment is held in escrow. Once the seller submits pre-dispatch evidence and marks this order ready for pickup, delivery tracking and your private 6-digit Handover OTP will appear here.
+                    Payment is protected under Buyer Protection Hold. Once the seller submits pre-dispatch evidence and marks this order ready for pickup, delivery tracking and your private 6-digit Handover OTP will appear here.
                   </p>
                 </div>
               </div>
@@ -783,7 +783,7 @@ export default async function OrderDetailsPage({
 
           <div className="space-y-1 sm:text-right">
             <span className="text-[10px] font-bold uppercase text-slate-400 block">
-              Escrow Settlement Status
+              Payment Protection Status
             </span>
             <p className="font-bold text-emerald-600 dark:text-emerald-400 flex sm:justify-end items-center gap-1">
               <Lock className="w-3.5 h-3.5" />
@@ -792,7 +792,7 @@ export default async function OrderDetailsPage({
                   ? 'Settled to Seller'
                   : order.payout_status === 'eligible'
                   ? 'Eligible for Seller Payout'
-                  : 'Protected in Escrow Hold'}
+                  : 'Protected in Inspection Hold'}
               </span>
             </p>
             <p className="text-slate-500 dark:text-slate-400">

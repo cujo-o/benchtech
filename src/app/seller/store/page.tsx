@@ -203,7 +203,7 @@ export default async function SellerStorePage() {
               </span>
               <span className="text-slate-500 dark:text-slate-400">
                 {profile?.pickup_policy ||
-                  'Physical inspection upon handover + 7-day buyer protection window.'}
+                  'Physical inspection upon handover + 72-hour buyer protection window.'}
               </span>
             </div>
           </div>
@@ -279,7 +279,7 @@ export default async function SellerStorePage() {
               <input
                 name="pickup_policy"
                 defaultValue={profile?.pickup_policy || ''}
-                placeholder="e.g. 7-day inspection protection + store warranty"
+                placeholder="e.g. 72-hour inspection protection + store warranty"
                 className="w-full h-10 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-medium"
               />
             </div>

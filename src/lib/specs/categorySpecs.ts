@@ -14,7 +14,7 @@ export const UNIVERSAL_SPEC_FIELDS: SpecFieldDefinition[] = [
   {
     key: 'warranty_period',
     label: 'Seller Warranty / Testing Window',
-    placeholder: 'e.g. 7-Day Inspection + 30 Days Store Warranty',
+    placeholder: 'e.g. 72-Hour Inspection + 30 Days Store Warranty',
   },
   {
     key: 'included_accessories',

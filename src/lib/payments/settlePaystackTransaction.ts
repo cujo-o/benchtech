@@ -5,6 +5,7 @@ import {
   calculateOrderSplit,
   recordOrderPaymentCaptureLedger,
 } from '@/lib/finance/calculator'
+import { deductOrderInventoryStock } from '@/lib/inventory/stockSafety'
 
 export interface PaystackTransactionData {
   reference: string
@@ -670,21 +671,20 @@ export async function settlePaystackTransaction(
 
     createdOrderIds.push(insertedOrder.id)
 
-    // Decrement product stock safely inside specs JSONB (works across all live schemas)
-    for (const item of groupItems) {
-      const dbProd = productMap.get(item.id)
-      if (!dbProd) continue
-      const existingSpecs = (dbProd.specs || {}) as Record<string, unknown>
-      const currentStock = Number(existingSpecs.stock_quantity ?? 1)
-      const nextStock = Math.max(0, currentStock - item.quantity)
-      await adminDb
-        .from('products')
-        .update({
-          specs: { ...existingSpecs, stock_quantity: nextStock },
-          ...(nextStock === 0 ? { status: 'sold' } : {}),
-          updated_at: now,
-        })
-        .eq('id', item.id)
+    // Re-read live stock and decrement atomically with oversell flagging
+    try {
+      await deductOrderInventoryStock({
+        orderId: insertedOrder.id,
+        orderNumber,
+        buyerId,
+        items: groupItems.map((it) => ({
+          id: it.id,
+          title: it.title || 'Hardware Device',
+          quantity: it.quantity,
+        })),
+      })
+    } catch (stockErr) {
+      console.error('Stock deduction warning:', stockErr)
     }
 
     // Record payment_records (once per Paystack reference) & financial_ledger entries

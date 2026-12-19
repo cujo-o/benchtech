@@ -6,6 +6,7 @@ import {
   sellerRespondToDeviceRequestAction,
   sellerReplyToProductEnquiryAction,
 } from '@/app/requests/actions'
+import { updateSellerRequestPreferencesAction } from './actions'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -17,18 +18,41 @@ import {
   MapPin,
   Loader2,
   Store,
+  SlidersHorizontal,
 } from 'lucide-react'
+
+const REQUEST_CATEGORIES = [
+  { slug: 'phones', label: 'Smartphones' },
+  { slug: 'laptops', label: 'Laptops' },
+  { slug: 'networking', label: 'Networking & Routers' },
+  { slug: 'gaming', label: 'Gaming' },
+  { slug: 'monitors', label: 'Monitors' },
+  { slug: 'tablets', label: 'Tablets' },
+  { slug: 'accessories', label: 'Accessories' },
+  { slug: 'components', label: 'PC Components' },
+  { slug: 'cameras', label: 'Cameras' },
+]
 
 export function SellerEnquiriesClient({
   sellerId,
   enquiries,
   deviceRequests,
+  filteredOutCount = 0,
   sellerProducts,
+  inventoryCategories = [],
+  initialEnabledCategories = [],
+  initialIncludeAll = false,
+  hasCustomPrefs = false,
 }: {
   sellerId: string
   enquiries: any[]
   deviceRequests: any[]
+  filteredOutCount?: number
   sellerProducts: any[]
+  inventoryCategories?: string[]
+  initialEnabledCategories?: string[]
+  initialIncludeAll?: boolean
+  hasCustomPrefs?: boolean
 }) {
   const router = useRouter()
   const [activeTab, setActiveTab] = useState<'requests' | 'enquiries'>(
@@ -39,6 +63,41 @@ export function SellerEnquiriesClient({
   const [submittingId, setSubmittingId] = useState<string | null>(null)
   const [alertMsg, setAlertMsg] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [prefsOpen, setPrefsOpen] = useState(false)
+  const [selectedCategories, setSelectedCategories] = useState<string[]>(
+    initialEnabledCategories
+  )
+  const [includeAll, setIncludeAll] = useState<boolean>(initialIncludeAll)
+  const [savingPrefs, setSavingPrefs] = useState(false)
+
+  function toggleCategory(slug: string) {
+    setIncludeAll(false)
+    setSelectedCategories((prev) =>
+      prev.includes(slug) ? prev.filter((c) => c !== slug) : [...prev, slug]
+    )
+  }
+
+  async function handleSavePreferences() {
+    setSavingPrefs(true)
+    setErrorMsg(null)
+    setAlertMsg(null)
+    const res = await updateSellerRequestPreferencesAction({
+      enabledCategories: selectedCategories,
+      includeAllCategories: includeAll,
+    })
+    setSavingPrefs(false)
+    if (!res.ok) {
+      setErrorMsg(res.error || 'Could not save category preferences.')
+      return
+    }
+    setPrefsOpen(false)
+    setAlertMsg(
+      includeAll
+        ? 'Updated: You are now opted into all hardware categories (sourcing on request).'
+        : `Updated: Request matching set to ${selectedCategories.length} selected categor${selectedCategories.length === 1 ? 'y' : 'ies'}.`
+    )
+    router.refresh()
+  }
 
   async function handleRespondToRequest(
     e: React.FormEvent<HTMLFormElement>,
@@ -162,6 +221,89 @@ export function SellerEnquiriesClient({
       {/* TAB 1: BUYER DEVICE REQUEST BROADCASTS */}
       {activeTab === 'requests' && (
         <div className="space-y-4">
+          {/* Category-Based Inquiry Matching Bar (Item 9) */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-5 shadow-xs space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <p className="font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Category-Matched Buyer Requests</span>
+                  {filteredOutCount > 0 && (
+                    <Badge className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-bold">
+                      {filteredOutCount} unrelated hidden
+                    </Badge>
+                  )}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {includeAll
+                    ? 'Receiving requests across all hardware categories (sourcing on request enabled).'
+                    : selectedCategories.length > 0
+                    ? `Matched to ${hasCustomPrefs ? 'your selected categories' : 'your active inventory categories'}: ${selectedCategories.join(', ')}.`
+                    : 'Select categories below to receive matching buyer requests.'}
+                </p>
+              </div>
+
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setPrefsOpen((v) => !v)}
+                className="text-xs font-bold rounded-xl h-8 px-3 border-slate-200 dark:border-slate-700 cursor-pointer"
+              >
+                {prefsOpen ? 'Close Filter' : 'Choose Categories'}
+              </Button>
+            </div>
+
+            {prefsOpen && (
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
+                <div className="flex flex-wrap gap-2">
+                  {REQUEST_CATEGORIES.map((cat) => {
+                    const active = !includeAll && selectedCategories.includes(cat.slug)
+                    const inStock = inventoryCategories.includes(cat.slug)
+                    return (
+                      <button
+                        key={cat.slug}
+                        type="button"
+                        onClick={() => toggleCategory(cat.slug)}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
+                          active
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400'
+                        }`}
+                      >
+                        {cat.label}
+                        {inStock ? ' • In Stock' : ''}
+                      </button>
+                    )
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={includeAll}
+                      onChange={(e) => setIncludeAll(e.target.checked)}
+                      className="w-3.5 h-3.5 rounded border-slate-300 text-blue-600"
+                    />
+                    <span>Opt into all categories (I can source devices on request)</span>
+                  </label>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={savingPrefs}
+                    onClick={handleSavePreferences}
+                    className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl h-8 px-4 gap-1.5 cursor-pointer"
+                  >
+                    {savingPrefs && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Save Preferences</span>
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+
           {deviceRequests.length > 0 ? (
             deviceRequests.map((req) => {
               const myResponse = (req.responses || []).find(

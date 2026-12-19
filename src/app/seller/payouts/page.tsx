@@ -42,7 +42,7 @@ export default async function SellerPayoutSchedulePage() {
           <div className="flex items-center gap-2">
             <h1 className="text-xl sm:text-2xl font-black">Payout Schedule</h1>
             <Badge className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-bold">
-              Escrow Settlement
+              Payout Hold Status
             </Badge>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">

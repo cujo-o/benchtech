@@ -56,7 +56,7 @@ interface CheckoutClientProps {
 export function CheckoutClient({
   initialUser,
   deliveryFeePolicy = 2500,
-  protectionDays = 7,
+  protectionDays = 3,
   hasActiveTechPass = false,
 }: CheckoutClientProps) {
   const { items, updateQuantity, removeItem, getSubtotal, getTotalItems } =
@@ -206,7 +206,7 @@ export function CheckoutClient({
 
         <Badge className="bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-bold">
           <ShieldCheck className="w-3.5 h-3.5 mr-1 shrink-0" />
-          Escrow &amp; {protectionDays}-Day Inspection Protected
+          Protected Payment &amp; {protectionDays === 3 ? '72-Hour' : `${protectionDays}-Day`} Inspection Hold
         </Badge>
       </div>
 
@@ -608,7 +608,7 @@ export function CheckoutClient({
                   </div>
                 )}
                 <div className="flex justify-between text-slate-500 dark:text-slate-400">
-                  <span>{protectionDays}-Day Buyer Inspection Escrow</span>
+                  <span>{protectionDays === 3 ? '72-Hour' : `${protectionDays}-Day`} Buyer Protection Hold</span>
                   <span className="font-bold text-emerald-600 dark:text-emerald-400">
                     Included
                   </span>
@@ -651,7 +651,7 @@ export function CheckoutClient({
                   <p className="flex items-start gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
                     <span>
-                      Funds are held in escrow until verified delivery and the {protectionDays}-day inspection window completes.
+                      Payments are held under Buyer Protection until verified delivery and the {protectionDays === 3 ? '72-hour' : `${protectionDays}-day`} inspection window completes.
                     </span>
                   </p>
                   <p className="flex items-start gap-1.5">

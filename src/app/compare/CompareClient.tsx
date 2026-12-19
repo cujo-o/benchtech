@@ -6,6 +6,7 @@ import { formatSpecLabel } from '@/lib/specs/categorySpecs'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { AddToCartButton } from '@/components/cart/AddToCartButton'
+import { CompareAiAdvisor } from './CompareAiAdvisor'
 import { Scale, X, Plus, Trash2, ExternalLink, Package } from 'lucide-react'
 
 function resolveFirstImage(images: any): string | null {
@@ -29,6 +30,14 @@ const BLOCKED_SPEC_KEYS = new Set([
   'imei',
   'imei_raw',
   'purchase_cost',
+  'spec_source',
+  'ownership_declared',
+  'original_price',
+  'promo_expires_at',
+  'promo_note',
+  'last_stock_change_at',
+  'last_stock_change_source',
+  'stock_quantity',
 ])
 
 function parseProductSpecs(specs: any): Record<string, string> {
@@ -318,6 +327,9 @@ export function CompareClient({
           </tbody>
         </table>
       </div>
+
+      {/* Spec-Grounded AI Q&A inside Comparison Page (Additional Improvement C) */}
+      <CompareAiAdvisor productIds={products.map((p) => String(p.id))} />
     </div>
   )
 }

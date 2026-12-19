@@ -517,7 +517,7 @@ export default async function LandingGatewayPage() {
             </div>
             <div>
               <h3 className="text-xs font-black text-slate-900 dark:text-white">
-                7-Day Buyer Inspection Window
+                72-Hour Buyer Inspection Window
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Seller payouts are held until delivery is confirmed with your OTP.

@@ -36,7 +36,7 @@ export const OPERATIONAL_QUEUES = [
   {
     id: 'payments_disputes',
     label: 'Payments & Financial Disputes',
-    description: 'Payment verification, escrow holds, refund investigations, and payout settlements.',
+    description: 'Payment verification, protection holds, refund investigations, and payout settlements.',
   },
   {
     id: 'seller_support',
@@ -76,18 +76,18 @@ export const PRIORITY_SLA_HOURS: Record<'P1' | 'P2' | 'P3' | 'P4', { label: stri
 export const APPROVED_KNOWLEDGE_BASE: KnowledgeArticle[] = [
   {
     id: 'kb-order-lifecycle',
-    title: 'Order Lifecycle, Handover OTP & 7-Day Buyer Inspection',
+    title: 'Order Lifecycle, Handover OTP & 72-Hour Buyer Inspection',
     category: 'orders_payments',
     owner: 'BenchTech Operations',
     version: '1.2',
     lastReviewed: '2026-10-25',
     summary:
-      'How orders progress from payment capture through courier dispatch, OTP handover, and the 7-day buyer protection window.',
+      'How orders progress from payment capture through courier dispatch, OTP handover, and the 72-hour buyer protection window.',
     content: [
-      '1. Order Placed & Payment Captured: Buyer funds are held securely in escrow when checkout completes via Paystack.',
+      '1. Order Placed & Payment Captured: Buyer payment is verified via Paystack and held under Buyer Protection until handover.',
       '2. Seller Preparation & Dispatch: The seller prepares the hardware and assigns a courier or marks the item ready for collection.',
       '3. Courier Handover & Buyer OTP: Upon delivery in Abuja, the buyer inspects the physical device and provides their 6-digit handover OTP to the courier to confirm receipt.',
-      '4. 7-Day Inspection Hold: After delivery is verified, net proceeds remain in inspection hold for 7 days so the buyer can verify battery health and hardware stability.',
+      '4. 72-Hour Inspection Hold: After delivery is verified, net proceeds remain in inspection hold for 72 hours so the buyer can verify battery health and hardware stability.',
       '5. Important Rule: Delivery or collection stages are never assumed from elapsed time—every stage must be confirmed by system records.',
     ],
     keywords: ['order', 'status', 'track', 'otp', 'escrow', 'inspection', '7-day', 'payment'],
@@ -103,7 +103,7 @@ export const APPROVED_KNOWLEDGE_BASE: KnowledgeArticle[] = [
       'Rules for cancelling an unshipped order, reporting hardware defects during the inspection window, and receiving refunds.',
     content: [
       '1. Pre-Dispatch Cancellation: Buyers can cancel an order automatically if the item has not yet been dispatched by the seller or claimed by a courier.',
-      '2. Disputed Delivery or Defective Hardware: If a device arrives damaged, locked, or with mismatched specifications, the buyer can reject it at handover or open a dispute within the 7-day protection window.',
+      '2. Disputed Delivery or Defective Hardware: If a device arrives damaged, locked, or with mismatched specifications, the buyer can reject it at handover or open a dispute within the 72-hour protection window.',
       '3. Refund Processing: Approved refunds are authorized by the Payments & Disputes team and returned to the buyer. AI assistants cannot approve refunds or promise compensation without staff authorization.',
     ],
     keywords: ['refund', 'cancel', 'return', 'dispute', 'money back', 'defective', 'damaged', 'wrong item'],

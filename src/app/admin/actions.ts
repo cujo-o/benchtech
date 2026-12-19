@@ -2,17 +2,9 @@
 
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
-import { createClient as createAdminClient } from '@supabase/supabase-js'
+import { getAdminDb } from '@/lib/supabase/admin'
+import { restoreOrderInventoryStock } from '@/lib/inventory/stockSafety'
 import { getPlatformPolicyConfig } from '@/lib/platformSettings'
-
-function getAdminDb() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  return createAdminClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
-}
 
 async function requireAdmin() {
   const supabase = await createClient()
@@ -52,7 +44,7 @@ export async function adminVerifyOrderDelivery(
   const { user, profile, adminDb } = await requireAdmin()
   const policy = await getPlatformPolicyConfig()
   const now = new Date()
-  const protectionDays = policy.buyerProtectionDays || 7
+  const protectionDays = policy.buyerProtectionDays || 3
   const protectionEnds = new Date(
     now.getTime() + protectionDays * 24 * 60 * 60 * 1000
   ).toISOString()
@@ -236,6 +228,14 @@ export async function adminRefundOrder(orderId: string): Promise<void> {
         reason: 'Admin full refund arbitration',
         created_at: now,
         updated_at: now,
+      })
+    } catch {}
+
+    try {
+      await restoreOrderInventoryStock({
+        orderId,
+        actorId: user.id,
+        reason: 'admin_full_refund',
       })
     } catch {}
   }

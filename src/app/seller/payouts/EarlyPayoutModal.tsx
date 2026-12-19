@@ -148,7 +148,7 @@ export function EarlyPayoutModal({
             </div>
 
             <p className="text-[10px] text-slate-400 leading-relaxed">
-              Delivery is verified. Buyer protection remains active for 7 days. If a defect is confirmed by arbitration, refunds are recovered according to the merchant agreement.
+              Delivery is verified. Buyer protection remains active for 72 hours. If a defect is confirmed by arbitration, refunds are recovered according to the merchant agreement.
             </p>
 
             <Button

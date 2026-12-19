@@ -29,30 +29,40 @@ import {
   Monitor,
   Headphones,
   Cpu,
+  Wifi,
+  Tablet,
+  Camera,
   FileText,
   Gift,
   Wallet,
+  Tag,
 } from 'lucide-react'
 
 type CategoryKey =
   | 'phones'
   | 'laptops'
+  | 'networking'
   | 'gaming'
   | 'monitors'
+  | 'tablets'
   | 'accessories'
   | 'components'
+  | 'cameras'
 
 const CATEGORIES: Array<{
   id: CategoryKey
   label: string
   icon: any
 }> = [
-  { id: 'phones', label: 'Phones & Tablets', icon: Smartphone },
+  { id: 'phones', label: 'Phones', icon: Smartphone },
   { id: 'laptops', label: 'Laptops & Macs', icon: Laptop },
+  { id: 'networking', label: 'Networking & Routers', icon: Wifi },
   { id: 'gaming', label: 'Consoles & Gaming', icon: Gamepad2 },
   { id: 'monitors', label: 'Monitors & Displays', icon: Monitor },
+  { id: 'tablets', label: 'Tablets & iPads', icon: Tablet },
   { id: 'accessories', label: 'Audio & Accessories', icon: Headphones },
   { id: 'components', label: 'PC Parts & Storage', icon: Cpu },
+  { id: 'cameras', label: 'Cameras & Gear', icon: Camera },
 ]
 
 const CONDITIONS = [
@@ -73,14 +83,17 @@ export default function NewSellerListingPage() {
   const [model, setModel] = useState('')
   const [condition, setCondition] = useState('uk_used')
   const [price, setPrice] = useState('')
+  const [originalPrice, setOriginalPrice] = useState('')
+  const [promoExpiresAt, setPromoExpiresAt] = useState('')
   const [quantity, setQuantity] = useState('1')
   const [description, setDescription] = useState('')
 
   // Per-Product Verification Fields
   const [serialOrImei, setSerialOrImei] = useState('')
-  const [repairHistory, setRepairHistory] = useState('No prior repairs')
-  const [warrantyInfo, setWarrantyInfo] = useState('7-Day Inspection + Store Warranty')
+  const [repairHistory, setRepairHistory] = useState('No prior repairs (All original parts)')
+  const [warrantyInfo, setWarrantyInfo] = useState('72-Hour Inspection + Store Warranty')
   const [ownershipProofUrl, setOwnershipProofUrl] = useState('')
+  const [ownershipDeclared, setOwnershipDeclared] = useState(false)
   const [uploadingProof, setUploadingProof] = useState(false)
 
   // Category-Specific Hardware Specs
@@ -93,6 +106,12 @@ export default function NewSellerListingPage() {
   const [gpu, setGpu] = useState('Integrated Graphics')
   const [displaySize, setDisplaySize] = useState('')
   const [includedAccessories, setIncludedAccessories] = useState('')
+  // Networking-specific specs
+  const [netDeviceType, setNetDeviceType] = useState('')
+  const [netStandard, setNetStandard] = useState('')
+  const [netPorts, setNetPorts] = useState('')
+  const [netBands, setNetBands] = useState('')
+  const [netThroughput, setNetThroughput] = useState('')
 
   // Photos State
   const [images, setImages] = useState<string[]>([])
@@ -213,6 +232,34 @@ export default function NewSellerListingPage() {
       return
     }
 
+    if (!ownershipDeclared) {
+      setError(
+        'Please tick the authenticity & lawful ownership confirmation before publishing.'
+      )
+      return
+    }
+
+    const isUsed = condition === 'uk_used' || condition === 'fairly_used'
+    if (isUsed && description.trim().length < 15) {
+      setError(
+        'For used devices, please describe the physical condition and disclose any defects, wear, or prior repairs (at least 15 characters).'
+      )
+      return
+    }
+
+    if (isUsed && (category === 'phones' || category === 'laptops') && !batteryHealth.trim()) {
+      setError(
+        'Please enter battery health (or "Unknown / Not readable") for used phones and laptops.'
+      )
+      return
+    }
+
+    const numericOriginal = Number(originalPrice || 0)
+    if (numericOriginal > 0 && numericOriginal <= numericPrice) {
+      setError('Original reference price must be higher than the selling price.')
+      return
+    }
+
     if ((category === 'phones' || category === 'laptops' || category === 'gaming') && !serialOrImei.trim()) {
       setError(
         category === 'phones'
@@ -235,6 +282,13 @@ export default function NewSellerListingPage() {
       if (gpu) specs.gpu = gpu
       if (displaySize) specs.display = displaySize
     }
+    if (category === 'networking') {
+      if (netDeviceType) specs.device_type = netDeviceType
+      if (netStandard) specs.network_standard = netStandard
+      if (netPorts) specs.ports = netPorts
+      if (netBands) specs.coverage_bands = netBands
+      if (netThroughput) specs.throughput = netThroughput
+    }
     if (includedAccessories) specs.accessories = includedAccessories
 
     const res = await createProductListingAction({
@@ -244,11 +298,14 @@ export default function NewSellerListingPage() {
       model,
       condition,
       price: numericPrice,
+      originalPrice: numericOriginal > 0 ? numericOriginal : undefined,
+      promoExpiresAt: numericOriginal > 0 && promoExpiresAt ? promoExpiresAt : undefined,
       quantity: Number(quantity) || 1,
       description,
       images,
       serialOrImei,
       ownershipProofUrl: ownershipProofUrl || undefined,
+      ownershipDeclared,
       warrantyInfo,
       repairHistory,
       specs,
@@ -486,6 +543,51 @@ export default function NewSellerListingPage() {
               />
             </div>
           </div>
+
+          {/* Optional Genuine Promotional Discount */}
+          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                <Tag className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Promotional Discount (Optional — Genuine Savings Only)</span>
+              </span>
+              {Number(originalPrice) > Number(price) && Number(price) > 0 && (
+                <Badge className="bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-black">
+                  {Math.round(((Number(originalPrice) - Number(price)) / Number(originalPrice)) * 100)}% OFF &bull; Save ₦
+                  {(Number(originalPrice) - Number(price)).toLocaleString()}
+                </Badge>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">
+                  Original Reference Price (₦)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={originalPrice}
+                  onChange={(e) => setOriginalPrice(e.target.value)}
+                  placeholder="Leave blank if not on discount"
+                  className="w-full h-10 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">
+                  Offer Expiry Date &amp; Time (Auto-hides after expiry)
+                </label>
+                <input
+                  type="datetime-local"
+                  value={promoExpiresAt}
+                  onChange={(e) => setPromoExpiresAt(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Only enter a genuine prior selling price. Artificial reference prices or discounts above 80% are rejected.
+            </p>
+          </div>
         </div>
 
         {/* 3. Category-Specific Technical Specifications */}
@@ -665,7 +767,91 @@ export default function NewSellerListingPage() {
             </div>
           )}
 
-          {category !== 'phones' && category !== 'laptops' && (
+          {category === 'networking' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Device Type
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={netDeviceType}
+                  onChange={(e) => setNetDeviceType(e.target.value)}
+                  placeholder="e.g. 5G CPE Router / Starlink Kit / Switch"
+                  className="w-full h-10 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Supported Standards
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={netStandard}
+                  onChange={(e) => setNetStandard(e.target.value)}
+                  placeholder="e.g. Wi-Fi 6E (802.11ax) / Starlink Gen 3"
+                  className="w-full h-10 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  LAN / WAN Ports
+                </label>
+                <input
+                  type="text"
+                  value={netPorts}
+                  onChange={(e) => setNetPorts(e.target.value)}
+                  placeholder="e.g. 4x Gigabit LAN, 1x 2.5G WAN"
+                  className="w-full h-10 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Frequency Bands / SIM Support
+                </label>
+                <input
+                  type="text"
+                  value={netBands}
+                  onChange={(e) => setNetBands(e.target.value)}
+                  placeholder="e.g. Dual-Band 2.4/5GHz, Unlocked All SIMs"
+                  className="w-full h-10 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Verified Throughput / Speed
+                </label>
+                <input
+                  type="text"
+                  value={netThroughput}
+                  onChange={(e) => setNetThroughput(e.target.value)}
+                  placeholder="e.g. Up to AX5400 / 250Mbps+"
+                  className="w-full h-10 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Included Components
+                </label>
+                <input
+                  type="text"
+                  value={includedAccessories}
+                  onChange={(e) => setIncludedAccessories(e.target.value)}
+                  placeholder="e.g. Power Adapter, CAT6 Cable, Mounting Base"
+                  className="w-full h-10 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                />
+              </div>
+            </div>
+          )}
+
+          {category !== 'phones' && category !== 'laptops' && category !== 'networking' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
@@ -755,7 +941,7 @@ export default function NewSellerListingPage() {
                 type="text"
                 value={warrantyInfo}
                 onChange={(e) => setWarrantyInfo(e.target.value)}
-                placeholder="e.g. 7-Day Inspection + 30-Day Store Warranty"
+                placeholder="e.g. 72-Hour Inspection + 30-Day Store Warranty"
                 className="w-full h-10 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium"
               />
             </div>
@@ -861,17 +1047,38 @@ export default function NewSellerListingPage() {
 
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-              Detailed Condition &amp; Package Notes
+              Detailed Condition, Defect Disclosure &amp; Package Notes
+              {(condition === 'uk_used' || condition === 'fairly_used') && (
+                <span className="text-amber-600 dark:text-amber-400 font-semibold ml-1.5">
+                  (Required for used devices — disclose any scratches, repairs, or missing items)
+                </span>
+              )}
             </label>
             <textarea
               rows={4}
               required
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Describe physical condition, battery performance, included charger/accessories, and any minor scratches..."
+              placeholder="Describe exact cosmetic condition, battery performance, included charger/accessories, and any known defects or prior repairs..."
               className="w-full p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-base sm:text-xs font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
+
+          {/* Seller Lawful Ownership & Authenticity Declaration (Part 3.C) */}
+          <label className="flex items-start gap-3 p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 cursor-pointer text-xs">
+            <input
+              type="checkbox"
+              checked={ownershipDeclared}
+              onChange={(e) => setOwnershipDeclared(e.target.checked)}
+              className="mt-0.5 w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 shrink-0"
+            />
+            <span className="text-slate-600 dark:text-slate-300 leading-relaxed">
+              <strong className="text-slate-900 dark:text-white">
+                Authenticity &amp; Lawful Ownership Confirmation:
+              </strong>{' '}
+              I confirm this hardware is genuine, lawfully obtained, free of activation/iCloud/carrier theft locks, and that all specifications and condition notes above are accurate (displayed to buyers as seller-reported specifications).
+            </span>
+          </label>
 
           <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
             <p className="text-[11px] text-slate-500 dark:text-slate-400">

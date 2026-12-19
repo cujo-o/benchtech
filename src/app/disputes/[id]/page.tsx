@@ -189,7 +189,7 @@ export default async function DisputeDetailPage({
 
           <div className="flex items-center justify-between sm:block sm:text-right">
             <span className="text-[10px] font-bold text-slate-400 uppercase block">
-              Disputed Escrow
+              Disputed Hold
             </span>
             <span className="text-lg font-black text-red-600 dark:text-red-400">
               ₦{Number(order?.total_amount || order?.amount || 0).toLocaleString()}

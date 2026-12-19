@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react'
 import Link from 'next/link'
 import { SaveButton } from '@/components/SaveButton'
 import { AddToCartButton } from '@/components/cart/AddToCartButton'
+import { getActiveDealPricing } from '@/lib/promotions/dealPricing'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -782,9 +783,31 @@ export function ProductsCatalogClient({
                     </Link>
 
                     <div className="px-3 sm:px-3.5 pb-3 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
-                      <span className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
-                        ₦{Number(product.price).toLocaleString()}
-                      </span>
+                      {(() => {
+                        const deal = getActiveDealPricing(
+                          product.price,
+                          (product.specs || {}) as Record<string, unknown>
+                        )
+                        return (
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
+                                ₦{Number(product.price).toLocaleString()}
+                              </span>
+                              {deal.hasActiveDeal && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-[9px] font-black">
+                                  -{deal.discountPercent}%
+                                </span>
+                              )}
+                            </div>
+                            {deal.hasActiveDeal && deal.originalPrice && (
+                              <span className="text-[10px] text-slate-400 line-through font-semibold block">
+                                ₦{deal.originalPrice.toLocaleString()}
+                              </span>
+                            )}
+                          </div>
+                        )
+                      })()}
 
                       {isAuthenticated ? (
                         <AddToCartButton product={product} variant="icon" />

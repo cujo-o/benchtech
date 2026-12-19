@@ -45,10 +45,10 @@ export default function TermsOfServicePage() {
 
           <section className="space-y-2">
             <h2 className="text-base font-black text-slate-900 dark:text-white">
-              2. Escrow, Handover OTP &amp; 7-Day Buyer Inspection Window
+              2. Protected Payments, Handover OTP &amp; 72-Hour Buyer Inspection Window
             </h2>
             <p className="text-slate-600 dark:text-slate-300">
-              Buyer payments are held in escrow until physical delivery is confirmed via the buyer&apos;s 6-digit handover OTP code. Following verified delivery, orders enter a 7-day inspection window during which buyers may report undisclosed hardware defects before net proceeds are released to the seller.
+              Buyer payments are held under Buyer Protection until physical delivery is confirmed via the buyer&apos;s 6-digit handover OTP code. Following verified delivery, orders enter a 72-hour inspection window during which buyers may report undisclosed hardware defects before net proceeds proceed to seller payout (without limiting applicable statutory consumer rights or seller/manufacturer warranties).
             </p>
           </section>
 

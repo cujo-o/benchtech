@@ -184,7 +184,7 @@ export default async function SellerWalletPage({
             title="How Wallets & Bank Payouts Work"
             steps={[
               {
-                heading: '1. Buyer Payment & Escrow Hold',
+                heading: '1. Buyer Payment & Protection Hold',
                 body: 'When a buyer pays for your item, the net payout (after the 5% Pro or 7% Standard commission) is held safely in Pending Delivery Verification.',
               },
               {
@@ -235,7 +235,7 @@ export default async function SellerWalletPage({
                 <span className="flex items-center gap-1.5 font-medium">
                   <Clock className="w-3.5 h-3.5 text-amber-500" />
                   <span>Pending Delivery Verification:</span>
-                  <HelpTooltip text="Net earnings from paid orders currently in delivery or within the 7-day buyer inspection window." />
+                  <HelpTooltip text="Net earnings from paid orders currently in delivery or within the 72-hour buyer inspection window." />
                 </span>
                 <span className="font-bold text-slate-900 dark:text-slate-100">
                   ₦{pendingVerification.toLocaleString()}

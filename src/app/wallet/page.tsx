@@ -20,7 +20,7 @@ export const dynamic = 'force-dynamic'
 
 export const metadata = {
   title: 'My Wallet & Vouchers | BenchTech Abuja',
-  description: 'Track your escrow-protected orders, refund status, and active promo vouchers.',
+  description: 'Track your buyer-protected orders, refund status, and active promo vouchers.',
 }
 
 export default async function BuyerWalletPage() {
@@ -115,10 +115,10 @@ export default async function BuyerWalletPage() {
               </div>
               <div>
                 <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                  My Wallet, Escrow &amp; Vouchers
+                  My Wallet, Protected Orders &amp; Vouchers
                 </h1>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  View active buyer-protected escrow holds, refund tracking, and redeemable reward vouchers.
+                  View active buyer-protection order holds, refund tracking, and redeemable vouchers.
                 </p>
               </div>
             </div>
@@ -136,7 +136,7 @@ export default async function BuyerWalletPage() {
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-xs space-y-1">
               <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                In Buyer Escrow
+                In Buyer Protection
               </span>
               <p className="text-2xl font-black text-slate-900 dark:text-white">
                 ₦{protectedEscrowTotal.toLocaleString()}

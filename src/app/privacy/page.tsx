@@ -67,7 +67,7 @@ export default function PrivacyPolicyPage() {
             </h2>
             <ul className="list-disc pl-5 space-y-1.5 text-slate-600 dark:text-slate-300">
               <li>Creating and authenticating your buyer, seller, or deliverer account.</li>
-              <li>Processing electronics purchases, holding buyer funds in escrow during the 7-day inspection window, and disbursing net payouts to verified sellers.</li>
+              <li>Processing electronics purchases, safeguarding buyer payments during the 72-hour post-delivery inspection window, and disbursing net payouts to verified sellers.</li>
               <li>Verifying seller identities once at onboarding and preventing duplicate or fraudulent hardware listings.</li>
               <li>Providing customer support, order status lookups, and security notifications via <code>admin@shopbenchtech.com</code>.</li>
             </ul>

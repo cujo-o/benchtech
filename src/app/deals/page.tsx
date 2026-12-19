@@ -5,6 +5,7 @@ import { Navbar } from '@/components/Navbar'
 import { BuyerSidebar } from '@/components/storefront/BuyerSidebar'
 import { SaveButton } from '@/components/SaveButton'
 import { AddToCartButton } from '@/components/cart/AddToCartButton'
+import { getActiveDealPricing } from '@/lib/promotions/dealPricing'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -208,11 +209,27 @@ export default async function DealsPage() {
               </div>
             ) : (
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-4">
-                {(products || []).map((item) => {
+                {[...(products || [])]
+                  .sort((a, b) => {
+                    const aDeal = getActiveDealPricing(a.price, a.specs as Record<string, unknown> | null)
+                    const bDeal = getActiveDealPricing(b.price, b.specs as Record<string, unknown> | null)
+                    if (aDeal.hasActiveDeal !== bDeal.hasActiveDeal) {
+                      return aDeal.hasActiveDeal ? -1 : 1
+                    }
+                    if (aDeal.hasActiveDeal && bDeal.hasActiveDeal) {
+                      return bDeal.discountPercent - aDeal.discountPercent
+                    }
+                    return Number(a.price || 0) - Number(b.price || 0)
+                  })
+                  .map((item) => {
                   const seller = Array.isArray(item.profiles)
                     ? item.profiles[0]
                     : item.profiles
                   const imgUrl = Array.isArray(item.images) ? item.images[0] : null
+                  const deal = getActiveDealPricing(
+                    item.price,
+                    (item.specs || {}) as Record<string, unknown>
+                  )
                   return (
                     <div
                       key={item.id}
@@ -223,9 +240,16 @@ export default async function DealsPage() {
                         href={`/products/${item.id}`}
                         className="aspect-square bg-slate-50 dark:bg-slate-800/50 p-3 flex items-center justify-center relative overflow-hidden"
                       >
-                        <Badge className="absolute top-2 left-2 bg-slate-900/80 text-white border-none text-[9px] font-bold capitalize">
-                          {item.condition?.replace(/_/g, ' ') || 'Verified'}
-                        </Badge>
+                        <div className="absolute top-2 left-2 flex flex-col items-start gap-1 z-10">
+                          {deal.hasActiveDeal && (
+                            <Badge className="bg-emerald-600 text-white border-none text-[9px] font-black uppercase">
+                              {deal.discountPercent}% OFF
+                            </Badge>
+                          )}
+                          <Badge className="bg-slate-900/80 text-white border-none text-[9px] font-bold capitalize">
+                            {item.condition?.replace(/_/g, ' ') || 'Listed'}
+                          </Badge>
+                        </div>
                         {imgUrl ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
@@ -255,12 +279,32 @@ export default async function DealsPage() {
                               <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                             )}
                           </div>
+                          {deal.hasActiveDeal && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px]">
+                              <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                                Save ₦{deal.amountSaved.toLocaleString()}
+                              </span>
+                              {deal.expiresLabel && (
+                                <span className="text-slate-400 flex items-center gap-0.5">
+                                  <Clock className="w-2.5 h-2.5" />
+                                  Ends {deal.expiresLabel}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                          <span className="text-sm sm:text-base font-black text-blue-600 dark:text-blue-400">
-                            ₦{Number(item.price || 0).toLocaleString()}
-                          </span>
+                          <div className="min-w-0">
+                            <span className="text-sm sm:text-base font-black text-blue-600 dark:text-blue-400 block leading-tight">
+                              ₦{Number(item.price || 0).toLocaleString()}
+                            </span>
+                            {deal.hasActiveDeal && deal.originalPrice && (
+                              <span className="text-[11px] text-slate-400 line-through font-semibold">
+                                ₦{deal.originalPrice.toLocaleString()}
+                              </span>
+                            )}
+                          </div>
                           <AddToCartButton
                             product={{
                               id: item.id,

@@ -627,7 +627,7 @@ function evaluateListingQuality(
     cleanExistingDesc ||
       `${brandPrefix}${baseTitle} available in ${condText} condition.`,
     specLines.length > 0 ? `\nVerified Specifications:\n${specLines.join('\n')}` : '',
-    `\nCondition: ${condText}\nFulfillment: Available via BenchTech Escrow & Abuja Verified Delivery.`,
+    `\nCondition: ${condText}\nFulfillment: Available via BenchTech Protected Payment & Abuja Verified Delivery.`,
   ]
     .filter(Boolean)
     .join('\n')

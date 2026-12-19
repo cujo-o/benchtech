@@ -182,7 +182,7 @@ export function SubscriptionPlansClient({
       proMax: '₦5,000',
     },
     {
-      label: 'Escrow Checkout & Abuja Logistics',
+      label: 'Protected Checkout & Abuja Logistics',
       free: true,
       pro: true,
       proMax: true,
@@ -354,7 +354,7 @@ export function SubscriptionPlansClient({
               {[
                 '5 complimentary gifted listings included',
                 `Unlimited extra listings at ${feeFormatted} per listing`,
-                'Full escrow checkout & Abuja logistics',
+                'Protected checkout & Abuja logistics',
                 'In-app buyer enquiries & order dispatch',
                 'TechTrust seller verification eligibility',
               ].map((feat) => (

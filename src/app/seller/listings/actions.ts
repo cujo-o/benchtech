@@ -30,11 +30,14 @@ export async function createProductListingAction(payload: {
   model: string
   condition: string
   price: number
+  originalPrice?: number
+  promoExpiresAt?: string
   quantity: number
   description: string
   images: string[]
   serialOrImei: string
   ownershipProofUrl?: string
+  ownershipDeclared?: boolean
   warrantyInfo?: string
   repairHistory?: string
   specs: Record<string, string>
@@ -51,7 +54,12 @@ export async function createProductListingAction(payload: {
   const title = (payload.title || '').trim()
   const description = (payload.description || '').trim()
   const price = Number(payload.price || 0)
+  const originalPrice = Number(payload.originalPrice || 0)
+  const promoExpiresAtRaw = (payload.promoExpiresAt || '').trim()
   const serialClean = (payload.serialOrImei || '').trim().toUpperCase()
+  const categoryClean = (payload.category || 'phones').toLowerCase().trim()
+  const isUsedDevice =
+    payload.condition === 'uk_used' || payload.condition === 'fairly_used'
 
   if (!title || price <= 0) {
     return { error: 'Please provide a valid product title and price.' }
@@ -59,6 +67,61 @@ export async function createProductListingAction(payload: {
 
   if (!payload.images || payload.images.length === 0) {
     return { error: 'Please upload at least one real photo of the device.' }
+  }
+
+  if (payload.ownershipDeclared === false) {
+    return {
+      error:
+        'Please confirm that you are authorized to sell this item and that it is genuine and lawfully obtained.',
+    }
+  }
+
+  // Enforce honest used-device disclosure (Item 2.B & Part 3.C)
+  if (isUsedDevice && description.length < 15) {
+    return {
+      error:
+        'For used devices, please provide clear condition notes (15+ characters) disclosing cosmetic wear, repairs, or any known defects.',
+    }
+  }
+
+  if (
+    isUsedDevice &&
+    (categoryClean === 'phones' || categoryClean === 'laptops') &&
+    !(payload.specs?.battery_health || '').trim()
+  ) {
+    return {
+      error:
+        'Please disclose battery health (or enter "Unknown / Not readable") for used smartphones and laptops.',
+    }
+  }
+
+  // Validate optional genuine promotional reference price (Additional Improvement B)
+  let verifiedOriginalPrice: number | null = null
+  let verifiedPromoExpiresAt: string | null = null
+  if (originalPrice > 0) {
+    if (originalPrice <= price) {
+      return {
+        error:
+          'Original reference price must be strictly higher than the current selling price.',
+      }
+    }
+    const discountPct = Math.round(((originalPrice - price) / originalPrice) * 100)
+    if (discountPct > 80) {
+      return {
+        error:
+          'Promotional discounts cannot exceed 80%. Please enter a genuine reference price.',
+      }
+    }
+    if (promoExpiresAtRaw) {
+      const parsedExp = new Date(promoExpiresAtRaw)
+      if (Number.isNaN(parsedExp.getTime()) || parsedExp.getTime() <= Date.now()) {
+        return {
+          error: 'Promotion expiry date/time must be in the future.',
+        }
+      }
+      verifiedPromoExpiresAt = parsedExp.toISOString()
+    }
+    verifiedOriginalPrice = Math.round(originalPrice)
   }
 
   // Prevent off-platform phone numbers or WhatsApp links in public fields
@@ -111,15 +174,23 @@ export async function createProductListingAction(payload: {
     .eq('id', user.id)
     .maybeSingle()
 
-  // Merge product verification metadata, description, and stock into structured specs
-  const mergedSpecs: Record<string, string | number> = {
+  // Merge product verification metadata, description, genuine promo pricing, and stock into structured specs
+  const mergedSpecs: Record<string, string | number | boolean> = {
     ...payload.specs,
     stock_quantity: Math.max(1, Number(payload.quantity) || 1),
+    spec_source: 'seller_reported',
+    ownership_declared: true,
   }
   if (description) mergedSpecs.description = description
   if (payload.model) mergedSpecs.model = payload.model
   if (payload.warrantyInfo) mergedSpecs.warranty = payload.warrantyInfo
   if (payload.repairHistory) mergedSpecs.repair_history = payload.repairHistory
+  if (verifiedOriginalPrice) {
+    mergedSpecs.original_price = verifiedOriginalPrice
+    if (verifiedPromoExpiresAt) {
+      mergedSpecs.promo_expires_at = verifiedPromoExpiresAt
+    }
+  }
   if (serialClean) {
     mergedSpecs.serial_masked =
       serialClean.length > 4

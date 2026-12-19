@@ -340,7 +340,7 @@ export default async function AdminPayoutsPage() {
             3. Orders in Buyer Inspection Hold ({heldOrders.length})
           </h2>
           <p className="text-xs text-slate-400">
-            Orders awaiting completion of the 7-day buyer inspection window.
+            Orders awaiting completion of the 72-hour buyer inspection window.
           </p>
         </div>
 

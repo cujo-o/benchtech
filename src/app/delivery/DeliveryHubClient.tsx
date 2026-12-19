@@ -461,7 +461,7 @@ export function DeliveryHubClient({
             <Info className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
             <div className="space-y-1 text-blue-950 dark:text-blue-100">
               <p className="font-bold">
-                Delivery Partner Earnings Policy (Separate from Seller Product Escrow)
+                Delivery Partner Earnings Policy (Separate from Seller Product Payout Hold)
               </p>
               <p className="text-blue-800/90 dark:text-blue-200/80 leading-relaxed">
                 Current configured logistics allocation: <strong>{deliveryPartnerSplitPercent}%</strong> of each ₦

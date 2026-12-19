@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { Navbar } from '@/components/Navbar'
 import { SaveButton } from '@/components/SaveButton'
+import { SellerVerificationBadges } from '@/components/storefront/SellerVerificationBadges'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import {
@@ -134,13 +135,11 @@ export default async function SellerprofilePage({
                   <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white truncate">
                     {storeName}
                   </h1>
-                  {isVerified && (
-                    <Badge className="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-bold px-2 py-0.5 flex items-center gap-1">
-                      <ShieldCheck className="w-3 h-3" />
-                      <span>Verified Seller</span>
-                    </Badge>
-                  )}
                 </div>
+
+                {isVerified && (
+                  <SellerVerificationBadges seller={seller} showNote />
+                )}
 
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                   <span className="flex items-center gap-1">

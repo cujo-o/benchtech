@@ -232,9 +232,9 @@ export function CartDrawer() {
                 </span>
               </div>
               <div className="flex justify-between text-slate-500 dark:text-slate-400">
-                <span>Abuja Inspection / Escrow</span>
+                <span>Abuja Inspection Protection</span>
                 <span className="text-emerald-600 dark:text-emerald-400 font-bold">
-                  7-Day Protection Included
+                  72-Hour Protection Included
                 </span>
               </div>
             </div>

@@ -83,7 +83,7 @@ export function CheckoutSuccessClient({ reference }: { reference: string }) {
           Verifying Payment with Paystack
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-          Confirming server-side payment authorization and locking your escrow order. Please do not close this tab.
+          Confirming server-side payment authorization and recording your protected order. Please do not close this tab.
         </p>
         <p className="text-[11px] font-mono text-slate-400 break-all">
           Ref: {reference}
@@ -141,7 +141,7 @@ export function CheckoutSuccessClient({ reference }: { reference: string }) {
 
       <div className="space-y-1.5">
         <h1 className="text-xl font-black text-slate-900 dark:text-white">
-          Order Confirmed &amp; Escrow Protected
+          Order Confirmed &amp; Buyer Protected
         </h1>
         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
           Your payment has been verified on our server. Your funds are held safely until delivery handover is confirmed with your 6-digit OTP.

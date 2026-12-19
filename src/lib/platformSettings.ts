@@ -29,7 +29,7 @@ export const DEFAULT_PLATFORM_POLICY: PlatformPolicyConfig = {
   extraListingFeeNaira: 250,
   deliveryFeeNaira: 2500,
   deliveryPartnerSplitPercent: 80,
-  buyerProtectionDays: 7,
+  buyerProtectionDays: 3,
   approvedProofMethod: 'otp',
   minWithdrawalAmount: 2000,
   autoFlagOrderThreshold: 800000,

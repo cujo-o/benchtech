@@ -28,7 +28,7 @@ export const SELLER_PLAN_DEFINITIONS: Record<SellerPlanTier, SellerPlanDefinitio
       '5 gifted free listings included',
       'Unlimited additional listings (pay-per-listing from wallet)',
       'Standard 7% marketplace commission',
-      'Full escrow checkout & Abuja courier dispatch',
+      'Protected checkout & Abuja courier dispatch',
       'In-app buyer enquiries & TechTrust verification eligibility',
     ],
   },

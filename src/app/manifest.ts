@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: 'BenchTech | Verified Electronics Marketplace Abuja',
     short_name: 'BenchTech',
     description:
-      'Buy and sell verified smartphones, laptops, and hardware in Abuja with escrow protection and verified courier delivery.',
+      'Buy and sell verified smartphones, laptops, and hardware in Abuja with protected payments, 72-hour inspection protection, and verified courier delivery.',
     start_url: '/',
     display: 'standalone',
     background_color: '#020617',

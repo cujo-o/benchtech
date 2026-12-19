@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { getAdminDb } from '@/lib/supabase/admin'
+import { restoreOrderInventoryStock } from '@/lib/inventory/stockSafety'
 import { getPlatformPolicyConfig } from '@/lib/platformSettings'
 
 /**
@@ -59,7 +60,7 @@ export async function confirmOrderDelivery(orderId: string) {
 
   const verifiedAt = new Date()
   const protectionDays = Number(
-    order.protection_days || policy.buyerProtectionDays || 7
+    order.protection_days || policy.buyerProtectionDays || 3
   )
   const protectionEndsAt = new Date(
     verifiedAt.getTime() + protectionDays * 24 * 60 * 60 * 1000
@@ -172,6 +173,14 @@ export async function cancelUnshippedBuyerOrder(orderId: string) {
       reason: 'Buyer cancelled before dispatch',
       created_at: nowIso,
       updated_at: nowIso,
+    })
+  } catch {}
+
+  try {
+    await restoreOrderInventoryStock({
+      orderId,
+      actorId: user.id,
+      reason: 'buyer_cancelled_before_dispatch',
     })
   } catch {}
 

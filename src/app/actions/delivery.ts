@@ -548,7 +548,7 @@ export async function verifyDeliveryHandoverAction(formData: FormData): Promise<
 
     const now = new Date()
     const protectionDays = Number(
-      order.protection_days || policy.buyerProtectionDays || 7
+      order.protection_days || policy.buyerProtectionDays || 3
     )
     const protectionEnds = new Date(
       now.getTime() + protectionDays * 24 * 60 * 60 * 1000

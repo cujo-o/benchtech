@@ -61,7 +61,7 @@ function mapVerifiedOrderLifecycle(order: any) {
   else if (order.order_status === 'completed' || order.payout_status === 'paid')
     currentHeadline = 'Completed'
   else if (order.delivery_status === 'verified')
-    currentHeadline = 'Delivered (In 7-Day Buyer Inspection Window)'
+    currentHeadline = 'Delivered (In 72-Hour Buyer Inspection Window)'
   else if (order.delivery_status === 'dispatched')
     currentHeadline = 'In Transit / Out for Delivery'
   else currentHeadline = 'Awaiting Seller Dispatch'
@@ -366,7 +366,7 @@ function determineQueueAndPriority(category: string, summaryText: string) {
     return {
       queue: 'payments_disputes',
       priority: 'P2' as const,
-      nextAction: 'Verify Paystack reference and escrow ledger state',
+      nextAction: 'Verify Paystack reference and payment protection hold state',
     }
   }
 

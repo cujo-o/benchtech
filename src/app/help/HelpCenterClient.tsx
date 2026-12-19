@@ -432,7 +432,7 @@ export function HelpCenterClient({
             <div className="px-4 py-2 border-t border-slate-100 dark:border-slate-800 flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] bg-slate-50/50 dark:bg-slate-900/40">
               {[
                 'Check my latest order status',
-                'How does the 7-day inspection hold work?',
+                'How does the 72-hour inspection hold work?',
                 'My delivery is delayed',
                 'How do I request a refund?',
                 'Seller one-time verification rules',
@@ -910,7 +910,7 @@ export function HelpCenterClient({
                     Delivery Delay, Failed Collection or Handover Issue (P2)
                   </option>
                   <option value="payment_refund">
-                    Payment Verification, Escrow Hold or Refund Request (P2)
+                    Payment Verification, Protection Hold or Refund Request (P2)
                   </option>
                   <option value="seller_verification">
                     Seller Onboarding, KYC/CAC or Listing Issue (P3)

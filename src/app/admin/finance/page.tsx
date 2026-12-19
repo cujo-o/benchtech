@@ -185,7 +185,7 @@ export default async function AdminFinancialLedgerPage({
             Immutable Journal Entries ({filteredEntries.length})
           </h2>
           <p className="text-xs text-slate-400">
-            Debit and credit postings recorded across escrow holding, platform revenue, and seller payable accounts.
+            Debit and credit postings recorded across protected payment holds, platform revenue, and seller payable accounts.
           </p>
         </div>
 
