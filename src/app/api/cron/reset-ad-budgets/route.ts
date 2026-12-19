@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getAdminDb } from '@/lib/supabase/admin'
+import { runMarketplaceLifecycleMaintenance } from '@/lib/cron/marketplaceLifecycle'
 
 export const dynamic = 'force-dynamic'
 
@@ -80,43 +81,18 @@ export async function GET(request: Request) {
         : Promise.resolve(),
     ])
 
-    // 3. Payment+Delivery Spec §16: Advance verified orders whose buyer protection expired (with no dispute) to 'eligible'
-    const { data: maturedOrders } = await supabase
-      .from('orders')
-      .select('id, seller_id')
-      .eq('delivery_status', 'verified')
-      .eq('payout_status', 'on_hold')
-      .lt('protection_ends_at', nowIso)
-      .or('dispute_status.is.null,dispute_status.eq.none')
-      .limit(100)
-
-    let maturedPayoutsCount = 0
-    if (maturedOrders && maturedOrders.length > 0) {
-      const maturedIds = maturedOrders.map((o) => o.id)
-      await supabase
-        .from('orders')
-        .update({ payout_status: 'eligible', updated_at: nowIso })
-        .in('id', maturedIds)
-
-      await supabase.from('audit_events').insert(
-        maturedOrders.map((o) => ({
-          actor_id: o.seller_id,
-          action: 'PROTECTION_EXPIRED',
-          target_type: 'order',
-          target_id: o.id,
-          result: 'eligible',
-          metadata: { transitioned_to: 'PAYOUT_ELIGIBLE' },
-        }))
-      )
-      maturedPayoutsCount = maturedOrders.length
-    }
+    // 3. Run full marketplace lifecycle maintenance (72h hold release, 24h SLA alerts, plan expiry continuity)
+    const lifecycle = await runMarketplaceLifecycleMaintenance()
 
     return NextResponse.json({
       success: true,
       processed: searchCampaigns?.length || 0,
       reactivated: reactivatedCount,
       keptExhaustedDueToZeroWallet: toExhaust.length,
-      maturedPayoutsEligible: maturedPayoutsCount,
+      maturedPayoutsReleased: lifecycle.maturedPayoutsReleased,
+      maturedPayoutsTotalNaira: lifecycle.maturedPayoutsTotalNaira,
+      slaBreachesFlagged: lifecycle.slaBreachesFlagged,
+      subscriptionsDowngraded: lifecycle.subscriptionsDowngraded,
       timestamp: nowIso,
     })
   } catch (err: unknown) {

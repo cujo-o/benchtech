@@ -332,12 +332,30 @@ export async function settlePaystackTransaction(
     const giftedListings = isProMax ? 75 : 25
     const promoCredits = isProMax ? 5000 : 2500
 
+    const { data: currentSellerProfile } = await adminDb
+      .from('profiles')
+      .select('subscription_expires_at')
+      .eq('id', sellerId)
+      .maybeSingle()
+
+    const currentExpiryMs = currentSellerProfile?.subscription_expires_at
+      ? new Date(currentSellerProfile.subscription_expires_at).getTime()
+      : 0
+    const baseMs =
+      Number.isFinite(currentExpiryMs) && currentExpiryMs > Date.now()
+        ? currentExpiryMs
+        : Date.now()
+    const nextExpiryIso = new Date(
+      baseMs + 30 * 24 * 60 * 60 * 1000
+    ).toISOString()
+
     await adminDb
       .from('profiles')
       .update({
         seller_plan: planKey,
         subscription_tier: 'pro',
         subscription_plan: isProMax ? 'pro_max' : 'professional',
+        subscription_expires_at: nextExpiryIso,
         max_listings: 9999,
         listing_credits: giftedListings,
         max_images_per_listing: isProMax ? 25 : 20,

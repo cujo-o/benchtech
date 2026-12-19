@@ -1,4 +1,5 @@
 import { getAdminDb } from '@/lib/supabase/admin'
+import { sendTransactionalEmail } from '@/lib/notifications/mailer'
 
 export type OrderEmailEvent =
   | 'seller_confirmed'
@@ -7,6 +8,7 @@ export type OrderEmailEvent =
   | 'delivery_verified_buyer'
   | 'delivery_verified_seller'
   | 'payment_confirmed_seller'
+  | 'payout_released_seller'
 
 export interface OrderStatusEmailParams {
   recipientUserId: string
@@ -54,8 +56,8 @@ async function resolveUserEmail(userId: string): Promise<string | null> {
 
 /**
  * Non-blocking transactional order lifecycle email notification.
- * Uses Resend (RESEND_API_KEY) or Brevo (BREVO_API_KEY) when configured,
- * logs delivery status to audit_events, and never throws or blocks order flows.
+ * Sends via Zoho Mail SMTP (admin@shopbenchtech.com) when SMTP_PASS is configured,
+ * with Resend/Brevo fallbacks, logs delivery status to audit_events, and never throws.
  */
 export async function sendOrderStatusNotificationEmail(
   params: OrderStatusEmailParams
@@ -110,73 +112,15 @@ export async function sendOrderStatusNotificationEmail(
       </div>
     `
 
-    let delivered = false
-    let provider = 'none'
-    let deliveryError: string | undefined
-
-    const resendKey = (process.env.RESEND_API_KEY || '').trim()
-    const brevoKey = (process.env.BREVO_API_KEY || '').trim()
-    const fromAddress = (
-      process.env.EMAIL_FROM ||
-      process.env.RESEND_FROM_EMAIL ||
-      'BenchTech Orders <onboarding@resend.dev>'
-    ).trim()
-
-    if (recipient && resendKey) {
-      provider = 'resend'
-      try {
-        const res = await fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${resendKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            from: fromAddress,
-            to: [recipient],
-            subject: params.subject,
-            html: htmlBody,
-            text: textBody,
-          }),
-          signal: AbortSignal.timeout(5000),
+    const sendRes = recipient
+      ? await sendTransactionalEmail({
+          to: [recipient],
+          subject: params.subject,
+          html: htmlBody,
+          text: textBody,
+          fromName: 'BenchTech Orders',
         })
-        if (res.ok) {
-          delivered = true
-        } else {
-          deliveryError = `Resend HTTP ${res.status}`
-        }
-      } catch (err: unknown) {
-        deliveryError = err instanceof Error ? err.message : 'Resend error'
-      }
-    } else if (recipient && brevoKey) {
-      provider = 'brevo'
-      try {
-        const senderEmail =
-          fromAddress.match(/<([^>]+)>/)?.[1] || 'orders@shopbenchtech.com'
-        const res = await fetch('https://api.brevo.com/v3/smtp/email', {
-          method: 'POST',
-          headers: {
-            'api-key': brevoKey,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            sender: { name: 'BenchTech Orders', email: senderEmail },
-            to: [{ email: recipient }],
-            subject: params.subject,
-            htmlContent: htmlBody,
-            textContent: textBody,
-          }),
-          signal: AbortSignal.timeout(5000),
-        })
-        if (res.ok) {
-          delivered = true
-        } else {
-          deliveryError = `Brevo HTTP ${res.status}`
-        }
-      } catch (err: unknown) {
-        deliveryError = err instanceof Error ? err.message : 'Brevo error'
-      }
-    }
+      : { delivered: false, provider: 'none' as const, error: 'Recipient email unavailable' }
 
     try {
       await adminDb.from('audit_events').insert({
@@ -184,20 +128,24 @@ export async function sendOrderStatusNotificationEmail(
         action: 'order_status_email_notification',
         target_type: 'order',
         target_id: params.orderId,
-        result: delivered ? 'sent' : 'queued_console_only',
+        result: sendRes.delivered ? 'sent' : 'queued_console_only',
         metadata: {
           event: params.event,
           order_number: params.orderNumber,
-          provider,
+          provider: sendRes.provider,
           recipient_found: Boolean(recipient),
-          delivery_error: deliveryError || null,
+          delivery_error: sendRes.error || null,
         },
       })
     } catch {
       // Non-blocking audit log
     }
 
-    return { delivered, provider, recipient: recipient || undefined }
+    return {
+      delivered: sendRes.delivered,
+      provider: sendRes.provider,
+      recipient: recipient || undefined,
+    }
   } catch {
     return { delivered: false, provider: 'none' }
   }

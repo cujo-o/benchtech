@@ -1,4 +1,5 @@
 import { getAdminDb } from '@/lib/supabase/admin'
+import { sendTransactionalEmail } from '@/lib/notifications/mailer'
 
 export interface AdminManualVerificationAlertParams {
   sellerId: string
@@ -15,7 +16,7 @@ export interface AdminManualVerificationAlertParams {
 }
 
 async function resolveAdminRecipientEmails(): Promise<string[]> {
-  const recipients = new Set<string>()
+  const recipients = new Set<string>(['admin@shopbenchtech.com'])
 
   const envList = (process.env.ADMIN_ALERT_EMAIL || process.env.ADMIN_NOTIFICATION_EMAIL || '')
     .split(',')
@@ -145,70 +146,21 @@ export async function notifyAdminsOfManualVerificationReview(
   let provider = 'none'
   let deliveryError: string | undefined
 
-  const resendKey = (process.env.RESEND_API_KEY || '').trim()
-  const brevoKey = (process.env.BREVO_API_KEY || '').trim()
   const webhookUrl = (process.env.ADMIN_NOTIFICATION_WEBHOOK_URL || '').trim()
-  const fromAddress = (
-    process.env.EMAIL_FROM ||
-    process.env.RESEND_FROM_EMAIL ||
-    'BenchTech Alerts <onboarding@resend.dev>'
-  ).trim()
 
-  if (recipients.length > 0 && resendKey) {
-    provider = 'resend'
-    try {
-      const res = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${resendKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: fromAddress,
-          to: recipients,
-          subject,
-          html: htmlBody,
-          text: textBody,
-        }),
-      })
-      if (res.ok) {
-        delivered = true
-      } else {
-        const errBody = await res.text()
-        deliveryError = `Resend HTTP ${res.status}: ${errBody.slice(0, 200)}`
-      }
-    } catch (err: unknown) {
-      deliveryError = err instanceof Error ? err.message : 'Resend request failed'
-    }
-  } else if (recipients.length > 0 && brevoKey) {
-    provider = 'brevo'
-    try {
-      const senderEmail =
-        fromAddress.match(/<([^>]+)>/)?.[1] || 'alerts@shopbenchtech.com'
-      const res = await fetch('https://api.brevo.com/v3/smtp/email', {
-        method: 'POST',
-        headers: {
-          'api-key': brevoKey,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          sender: { name: 'BenchTech Alerts', email: senderEmail },
-          to: recipients.map((email) => ({ email })),
-          subject,
-          htmlContent: htmlBody,
-          textContent: textBody,
-        }),
-      })
-      if (res.ok) {
-        delivered = true
-      } else {
-        const errBody = await res.text()
-        deliveryError = `Brevo HTTP ${res.status}: ${errBody.slice(0, 200)}`
-      }
-    } catch (err: unknown) {
-      deliveryError = err instanceof Error ? err.message : 'Brevo request failed'
-    }
-  } else if (webhookUrl) {
+  const mailRes = await sendTransactionalEmail({
+    to: recipients,
+    subject,
+    html: htmlBody,
+    text: textBody,
+    fromName: 'BenchTech Risk & Verification Alerts',
+  })
+
+  delivered = mailRes.delivered
+  provider = mailRes.provider
+  deliveryError = mailRes.error
+
+  if (!delivered && webhookUrl) {
     provider = 'webhook'
     try {
       const res = await fetch(webhookUrl, {
@@ -222,15 +174,13 @@ export async function notifyAdminsOfManualVerificationReview(
           seller: params,
           reviewUrl,
         }),
+        signal: AbortSignal.timeout(5000),
       })
       delivered = res.ok
       if (!res.ok) deliveryError = `Webhook HTTP ${res.status}`
     } catch (err: unknown) {
       deliveryError = err instanceof Error ? err.message : 'Webhook failed'
     }
-  } else {
-    deliveryError =
-      'No email provider key configured (set RESEND_API_KEY or BREVO_API_KEY in hosting environment variables).'
   }
 
   try {
@@ -253,4 +203,48 @@ export async function notifyAdminsOfManualVerificationReview(
   } catch {}
 
   return { delivered, provider, recipients, error: deliveryError }
+}
+
+/**
+ * Sends a non-blocking operational alert email to BenchTech admins (including admin@shopbenchtech.com)
+ * for automated events such as 24-hour seller fulfilment SLA breaches.
+ */
+export async function notifyAdminsOfOperationalAlert(params: {
+  subject: string
+  headline: string
+  summary: string
+  ctaPath?: string
+  ctaLabel?: string
+  targetId?: string
+}): Promise<{ delivered: boolean; provider: string; recipients: string[] }> {
+  const recipients = await resolveAdminRecipientEmails()
+  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://shopbenchtech.com').replace(/\/$/, '')
+  const actionUrl = `${siteUrl}${params.ctaPath || '/admin/orders'}`
+  const ctaLabel = params.ctaLabel || 'Open Admin Console'
+
+  const text = `${params.headline}\n\n${params.summary}\n\n${ctaLabel}: ${actionUrl}`
+  const html = `
+    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;color:#0f172a;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;">
+      <div style="background:#0f172a;color:#ffffff;padding:20px 24px;">
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:#f59e0b;font-weight:700;">BenchTech Operations Alert</div>
+        <h2 style="margin:6px 0 0;font-size:18px;font-weight:800;">${escapeHtml(params.headline)}</h2>
+      </div>
+      <div style="padding:24px;font-size:14px;line-height:1.6;">
+        <p style="margin-top:0;">${escapeHtml(params.summary)}</p>
+        <div style="margin-top:20px;">
+          <a href="${actionUrl}" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:10px;font-size:13px;">${escapeHtml(ctaLabel)} &rarr;</a>
+        </div>
+      </div>
+    </div>
+  `
+
+  const res = await sendTransactionalEmail({
+    to: recipients,
+    subject: params.subject,
+    html,
+    text,
+    fromName: 'BenchTech Ops Alerts',
+  })
+
+  return { delivered: res.delivered, provider: res.provider, recipients }
 }
