@@ -1,9 +1,10 @@
 import Link from 'next/link'
-import { createClient } from '@/lib/supabase/server'
+import { getRequestUser, getRequestProfile } from '@/lib/supabase/server'
 import { getAdminDb } from '@/lib/supabase/admin'
 import { Navbar } from '@/components/Navbar'
 import { BuyerSidebar } from '@/components/storefront/BuyerSidebar'
 import { HelpCenterClient } from './HelpCenterClient'
+import { DropFeedbackCard } from '@/components/support/DropFeedbackCard'
 import { ShieldCheck, Lock, FileText } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'
@@ -16,10 +17,7 @@ export const metadata = {
 
 
 export default async function HelpPage() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const user = await getRequestUser()
 
   const adminDb = getAdminDb()
 
@@ -28,8 +26,8 @@ export default async function HelpPage() {
   let userOrders: any[] = []
 
   if (user) {
-    const [profileRes, ticketsRes, ordersRes] = await Promise.all([
-      adminDb.from('profiles').select('*').eq('id', user.id).maybeSingle(),
+    const [reqProfile, ticketsRes, ordersRes] = await Promise.all([
+      getRequestProfile(),
       adminDb
         .from('support_tickets')
         .select('*')
@@ -43,7 +41,7 @@ export default async function HelpPage() {
         .limit(15),
     ])
 
-    profile = profileRes.data
+    profile = reqProfile
     userOrders = ordersRes.data || []
 
     const rawTickets = ticketsRes.data || []
@@ -83,6 +81,13 @@ export default async function HelpPage() {
             profile={profile}
             initialTickets={userTickets}
             initialOrders={userOrders}
+          />
+
+          <DropFeedbackCard
+            source="buyer_support"
+            defaultName={profile?.business_name || profile?.full_name || ''}
+            defaultEmail={user?.email || profile?.email || ''}
+            isSignedIn={Boolean(user)}
           />
 
           {/* =================================================================

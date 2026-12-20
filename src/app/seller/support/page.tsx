@@ -1,4 +1,6 @@
 import Link from 'next/link'
+import { getRequestUser, getRequestProfile } from '@/lib/supabase/server'
+import { DropFeedbackCard } from '@/components/support/DropFeedbackCard'
 import { Button } from '@/components/ui/button'
 import {
   ShieldCheck,
@@ -7,7 +9,15 @@ import {
   ExternalLink,
 } from 'lucide-react'
 
-export default function SellerSupportPage() {
+export default async function SellerSupportPage() {
+  const [user, profile] = await Promise.all([
+    getRequestUser(),
+    getRequestProfile(),
+  ])
+  const sellerDisplayName =
+    profile?.business_name || profile?.full_name || ''
+  const sellerEmail = user?.email || profile?.email || ''
+
   const faqs = [
     {
       q: 'Do I need to re-verify my seller account every time I post a product?',
@@ -78,6 +88,13 @@ export default function SellerSupportPage() {
           </Link>
         </div>
       </div>
+
+      <DropFeedbackCard
+        source="seller_support"
+        defaultName={sellerDisplayName}
+        defaultEmail={sellerEmail}
+        isSignedIn={Boolean(user)}
+      />
 
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs space-y-4">
         <h2 className="text-sm font-black text-slate-900 dark:text-white">
