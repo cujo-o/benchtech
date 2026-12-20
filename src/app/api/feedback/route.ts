@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getRequestUser, getRequestProfile } from '@/lib/supabase/server'
 import { getAdminDb } from '@/lib/supabase/admin'
 import { sendTransactionalEmail } from '@/lib/notifications/mailer'
+import { invalidateAdminSidebarCountsCache } from '@/lib/admin/sidebarCounts'
 
 export const dynamic = 'force-dynamic'
 
@@ -145,28 +146,54 @@ export async function POST(request: Request) {
       replyTo: resolvedEmail && resolvedEmail.includes('@') ? resolvedEmail : undefined,
     })
 
-    // Persist append-only audit log so feedback is always recorded even if SMTP is unconfigured locally
+    // Persist append-only audit log AND an Admin Support Desk entry so feedback is
+    // always visible in Admin Console immediately alongside email delivery
     try {
       const adminDb = getAdminDb()
-      await adminDb.from('audit_events').insert({
-        actor_id: user?.id || null,
-        action: 'user_feedback_submitted',
-        target_type: 'feedback',
-        target_id: source,
-        result: mailRes.delivered ? 'emailed' : 'logged',
-        metadata: {
-          source,
-          role: userRoleLabel,
-          sender_name: resolvedName,
-          sender_email: resolvedEmail || null,
-          category: categoryKey,
-          rating,
-          message,
-          email_provider: mailRes.provider,
-          email_delivered: mailRes.delivered,
-          submitted_at: new Date().toISOString(),
-        },
-      })
+      const nowIso = new Date().toISOString()
+      await Promise.all([
+        adminDb.from('audit_events').insert({
+          actor_id: user?.id || null,
+          action: 'user_feedback_submitted',
+          target_type: 'feedback',
+          target_id: source,
+          result: mailRes.delivered ? 'emailed' : 'logged',
+          metadata: {
+            source,
+            role: userRoleLabel,
+            sender_name: resolvedName,
+            sender_email: resolvedEmail || null,
+            category: categoryKey,
+            rating,
+            message,
+            email_provider: mailRes.provider,
+            email_delivered: mailRes.delivered,
+            email_error: mailRes.error || null,
+            submitted_at: nowIso,
+          },
+        }),
+        adminDb.from('support_tickets').insert({
+          ticket_number: `FB-${Date.now().toString(36).toUpperCase().slice(-6)}`,
+          user_id: user?.id || null,
+          customer_name: resolvedName,
+          customer_email: resolvedEmail || null,
+          category: 'feedback',
+          queue: 'general_support',
+          priority: 'P3',
+          status: 'open',
+          subject: `[Feedback • ${userRoleLabel}] ${categoryLabel}${
+            rating ? ` (${rating}/5)` : ''
+          }`,
+          summary: message,
+          next_action: resolvedEmail
+            ? `Review user feedback and reply to ${resolvedEmail} if needed.`
+            : 'Review user feedback.',
+          escalated_to_human: false,
+          created_at: nowIso,
+          updated_at: nowIso,
+        }),
+      ])
+      invalidateAdminSidebarCountsCache()
     } catch {}
 
     return NextResponse.json({

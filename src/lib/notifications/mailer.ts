@@ -77,50 +77,67 @@ export async function sendTransactionalEmail(
 
   // 1. Zoho Mail SMTP (matches Supabase Auth custom SMTP setup on admin@shopbenchtech.com)
   if (smtpPass) {
-    const smtpHost = (
-      process.env.SMTP_HOST ||
-      process.env.ZOHO_SMTP_HOST ||
-      'smtp.zoho.com'
-    ).trim()
-    const smtpPort = Number(
-      process.env.SMTP_PORT || process.env.ZOHO_SMTP_PORT || 465
-    )
     const smtpUser = (
       process.env.SMTP_USER ||
       process.env.ZOHO_SMTP_USER ||
       'admin@shopbenchtech.com'
     ).trim()
+    const explicitHost = (
+      process.env.SMTP_HOST ||
+      process.env.ZOHO_SMTP_HOST ||
+      ''
+    ).trim()
+    const smtpPort = Number(
+      process.env.SMTP_PORT || process.env.ZOHO_SMTP_PORT || 465
+    )
 
-    try {
-      const transporter = nodemailer.createTransport({
-        host: smtpHost,
-        port: smtpPort,
-        secure: smtpPort === 465,
-        auth: {
-          user: smtpUser,
-          pass: smtpPass,
-        },
-        connectionTimeout: 6000,
-        greetingTimeout: 5000,
-        socketTimeout: 8000,
-      })
+    // Custom-domain Zoho Mail accounts (e.g. admin@shopbenchtech.com) use smtppro.zoho.com;
+    // try configured host first, or custom-domain smtppro.zoho.com -> smtp.zoho.com automatically.
+    const isCustomDomain =
+      smtpUser.includes('@') && !smtpUser.toLowerCase().endsWith('@zoho.com')
+    const candidateHosts = explicitHost
+      ? [explicitHost]
+      : isCustomDomain
+      ? ['smtppro.zoho.com', 'smtp.zoho.com']
+      : ['smtp.zoho.com', 'smtppro.zoho.com']
 
-      await transporter.sendMail({
-        from: from.formatted,
-        to: recipients.join(', '),
-        replyTo: input.replyTo || from.address,
-        subject: input.subject,
-        text: input.text,
-        html: input.html,
-      })
+    let lastSmtpError = 'Zoho SMTP send failed'
 
-      return { delivered: true, provider: 'zoho_smtp' }
-    } catch (err: unknown) {
-      return {
-        delivered: false,
-        provider: 'zoho_smtp',
-        error: err instanceof Error ? err.message : 'Zoho SMTP send failed',
+    for (const smtpHost of candidateHosts) {
+      try {
+        const transporter = nodemailer.createTransport({
+          host: smtpHost,
+          port: smtpPort,
+          secure: smtpPort === 465,
+          auth: {
+            user: smtpUser,
+            pass: smtpPass,
+          },
+          connectionTimeout: 6000,
+          greetingTimeout: 5000,
+          socketTimeout: 8000,
+        })
+
+        await transporter.sendMail({
+          from: from.formatted,
+          to: recipients.join(', '),
+          replyTo: input.replyTo || from.address,
+          subject: input.subject,
+          text: input.text,
+          html: input.html,
+        })
+
+        return { delivered: true, provider: 'zoho_smtp' }
+      } catch (err: unknown) {
+        lastSmtpError =
+          err instanceof Error ? `${smtpHost}: ${err.message}` : `${smtpHost}: send failed`
       }
+    }
+
+    return {
+      delivered: false,
+      provider: 'zoho_smtp',
+      error: lastSmtpError,
     }
   }
 
