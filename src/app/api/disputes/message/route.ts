@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { getAdminDb, isAdminProfile } from '@/lib/supabase/admin'
+import { sendOrderStatusNotificationEmail } from '@/lib/notifications/orderEmail'
 
 export async function POST(request: Request) {
   try {
@@ -42,7 +43,7 @@ export async function POST(request: Request) {
 
     const { data: dispute } = await adminClient
       .from('disputes')
-      .select('id, buyer_id, seller_id, status')
+      .select('id, case_number, order_id, buyer_id, seller_id, status')
       .eq('id', disputeId)
       .maybeSingle()
 
@@ -96,6 +97,35 @@ export async function POST(request: Request) {
         .from('disputes')
         .update({ status: 'under_review', updated_at: new Date().toISOString() })
         .eq('id', disputeId)
+    }
+
+    const notifyRecipientId =
+      user.id === dispute.seller_id
+        ? dispute.buyer_id
+        : user.id === dispute.buyer_id
+        ? dispute.seller_id
+        : null
+    const senderLabel =
+      user.id === dispute.seller_id
+        ? 'The seller'
+        : user.id === dispute.buyer_id
+        ? 'The buyer'
+        : 'BenchTech Arbitration'
+
+    if (notifyRecipientId) {
+      const caseRef = dispute.case_number || disputeId.slice(0, 8)
+      await sendOrderStatusNotificationEmail({
+        recipientUserId: notifyRecipientId,
+        orderId: dispute.order_id,
+        orderNumber: caseRef,
+        event: 'dispute_response_buyer',
+        subject: `New Update on Dispute Case ${caseRef}`,
+        headline: `${senderLabel} Responded on Case ${caseRef}`,
+        summary: `${senderLabel} posted a new response in your dispute thread. Open the case to review the message and add any supporting evidence.`,
+        ctaPath: `/disputes/${disputeId}`,
+        ctaLabel: 'Open Dispute Case',
+        details: [{ label: 'Case Number', value: caseRef }],
+      })
     }
 
     revalidatePath(`/disputes/${disputeId}`)

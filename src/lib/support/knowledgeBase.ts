@@ -1,13 +1,20 @@
+export type SupportCategory =
+  | 'orders_payments'
+  | 'delivery_pickup'
+  | 'returns_refunds'
+  | 'seller_verification'
+  | 'seller_reputation_tiers'
+  | 'storefront_listings'
+  | 'account_security'
+  | 'policies_fees'
+
+export type SupportPriority = 'P1' | 'P2' | 'P3' | 'P4'
+
 export interface KnowledgeArticle {
   id: string
   title: string
-  category:
-    | 'account'
-    | 'orders_payments'
-    | 'delivery'
-    | 'returns_refunds'
-    | 'seller_verification'
-    | 'policies_fees'
+  category: SupportCategory
+  audience?: 'buyer' | 'seller' | 'both'
   owner: string
   version: string
   lastReviewed: string
@@ -26,45 +33,117 @@ export const OPERATIONAL_QUEUES = [
   {
     id: 'customer_order_support',
     label: 'Customer & Order Support',
-    description: 'Account questions, general enquiries, order guidance, and eligible cancellations.',
+    description:
+      'Account questions, general enquiries, order guidance, and eligible cancellations.',
   },
   {
     id: 'delivery_operations',
     label: 'Delivery & Courier Operations',
-    description: 'Failed collection, dispatch delays, missing parcels, and handover OTP exceptions.',
+    description:
+      'Failed collection, dispatch delays, missing parcels, and handover OTP exceptions.',
   },
   {
     id: 'payments_disputes',
     label: 'Payments & Financial Disputes',
-    description: 'Payment verification, protection holds, refund investigations, and payout settlements.',
+    description:
+      'Payment verification, 72h protection holds, refund investigations, and T1/T2/T3 settlements.',
   },
   {
     id: 'seller_support',
     label: 'Seller & Store Support',
-    description: 'One-time KYC/KYB onboarding, per-listing verification, stock, and order preparation.',
+    description:
+      'Storefronts, Seller Reputation & T1/T2/T3 tiers, KYC/KYB onboarding, stock, and order preparation.',
   },
   {
     id: 'trust_safety',
     label: 'Trust, Safety & Serious Complaints',
-    description: 'Account compromise, counterfeit/stolen hardware reports, and off-platform fraud attempts.',
+    description:
+      'Account compromise, counterfeit/stolen hardware reports, and off-platform fraud attempts.',
   },
 ] as const
 
-export const PRIORITY_SLA_HOURS: Record<'P1' | 'P2' | 'P3' | 'P4', { label: string; hours: number; desc: string }> = {
+export const SUPPORT_CATEGORIES: Array<{
+  id: SupportCategory
+  label: string
+  queue: string
+  description: string
+}> = [
+  {
+    id: 'orders_payments',
+    label: 'Orders, Checkout & Buyer Protection',
+    queue: 'customer_order_support',
+    description:
+      'How to buy, Paystack payments, order tracking, and 72-hour Buyer Protection.',
+  },
+  {
+    id: 'delivery_pickup',
+    label: 'Delivery, Logistics & Handover OTP',
+    queue: 'delivery_operations',
+    description:
+      'Courier dispatch, 6-digit handover OTP inspection, pickup, and delivery issues.',
+  },
+  {
+    id: 'returns_refunds',
+    label: 'Disputes, Refunds, Warranties & Appeals',
+    queue: 'payments_disputes',
+    description:
+      'Reporting defects, evidence review, Seller Protection, return shipping, and 7-day appeals.',
+  },
+  {
+    id: 'seller_reputation_tiers',
+    label: 'Seller Reputation & T1 / T2 / T3 Tiers',
+    queue: 'seller_support',
+    description:
+      'How reputation scores work, T1/T2/T3 settlement schedules, and buyer reliability.',
+  },
+  {
+    id: 'storefront_listings',
+    label: 'Storefronts, Locations & Listing Rules',
+    queue: 'seller_support',
+    description:
+      'Storefront profiles, general operating areas, specialisations, and listing standards.',
+  },
+  {
+    id: 'seller_verification',
+    label: 'Seller Verification & Onboarding',
+    queue: 'trust_safety',
+    description:
+      'One-time KYC/KYB verification, NIN/CAC documents, and bank name matching.',
+  },
+  {
+    id: 'account_security',
+    label: 'Account, Login & Security',
+    queue: 'trust_safety',
+    description:
+      'Google sign-in, password resets, RBAC permissions, and suspicious activity alerts.',
+  },
+  {
+    id: 'policies_fees',
+    label: 'Fees, Seller Plans, Ads & Payouts',
+    queue: 'seller_support',
+    description:
+      'Free/Pro/Pro Max commissions, ₦250 extra listings, ad attribution, and bank settlements.',
+  },
+]
+
+export const PRIORITY_SLA_HOURS: Record<
+  SupportPriority,
+  { label: string; hours: number; desc: string }
+> = {
   P1: {
     label: 'P1 — Critical',
-    hours: 2,
-    desc: 'Account compromise, unauthorized payment, or critical security incident.',
+    hours: 1,
+    desc: 'Account compromise, payment debited without order, fraud, or high-value dispute freeze.',
   },
   P2: {
     label: 'P2 — High',
-    hours: 8,
-    desc: 'Disputed delivery, damaged hardware on arrival, missing parcel, or held payout error.',
+    hours: 4,
+    desc: 'Missing/delayed delivery, handover OTP problem, seller verification blocker, or damaged item.',
   },
   P3: {
-    label: 'P3 — Standard',
+    label: 'P3 — Medium',
     hours: 24,
-    desc: 'Routine refund status check, ordinary delivery delay, or seller document review.',
+    desc: 'Refund timeline inquiry, seller listing question, or storefront/tier review request.',
   },
   P4: {
     label: 'P4 — Low',
@@ -75,103 +154,253 @@ export const PRIORITY_SLA_HOURS: Record<'P1' | 'P2' | 'P3' | 'P4', { label: stri
 
 export const APPROVED_KNOWLEDGE_BASE: KnowledgeArticle[] = [
   {
-    id: 'kb-order-lifecycle',
-    title: 'Order Lifecycle, Handover OTP & 72-Hour Buyer Inspection',
+    id: 'kb-how-to-buy',
+    title: 'How to Purchase Products, Track Orders & Communicate with Sellers',
     category: 'orders_payments',
+    audience: 'buyer',
     owner: 'BenchTech Operations',
-    version: '1.2',
-    lastReviewed: '2026-10-25',
+    version: '1.3',
+    lastReviewed: '2026-12-20',
     summary:
-      'How orders progress from payment capture through courier dispatch, OTP handover, and the 72-hour buyer protection window.',
+      'Step-by-step buyer guide: checking seller reputation & general location, paying safely on Paystack, tracking delivery, and messaging sellers.',
     content: [
-      '1. Order Placed & Payment Captured: Buyer payment is verified via Paystack and held under Buyer Protection until handover.',
-      '2. Seller Preparation & Dispatch: The seller prepares the hardware and assigns a courier or marks the item ready for collection.',
-      '3. Courier Handover & Buyer OTP: Upon delivery in Abuja, the buyer inspects the physical device and provides their 6-digit handover OTP to the courier to confirm receipt.',
-      '4. 72-Hour Inspection Hold: After delivery is verified, net proceeds remain in inspection hold for 72 hours so the buyer can verify battery health and hardware stability.',
-      '5. Important Rule: Delivery or collection stages are never assumed from elapsed time—every stage must be confirmed by system records.',
+      '1. Review Storefront & Reputation: Before ordering, check the seller’s verification badges, Seller Reputation score (0–100), Tier (T1/T2/T3), areas of specialisation, general operating area, delivery arrangements, and verified buyer reviews.',
+      '2. Ask Before Buying: Use the on-platform Request to Buy / Enquiry form on any listing to clarify battery health, accessories, or warranty details—keep all payments and communication on BenchTech to retain Buyer Protection.',
+      '3. Paystack Checkout & Tracking: Pay securely through Paystack. Track every verified stage (Paid -> Seller Confirmed -> Dispatched -> Handover Verified) in My Orders (/orders).',
+      '4. Inspect Before Sharing Your OTP: Never share your private 6-digit Handover OTP until you have physically inspected the hardware against the seller-reported specs on your order page.',
     ],
-    keywords: ['order', 'status', 'track', 'otp', 'escrow', 'inspection', '7-day', 'payment'],
+    keywords: [
+      'buy',
+      'purchase',
+      'track',
+      'order',
+      'communicate',
+      'message',
+      'seller',
+      'checkout',
+      'paystack',
+    ],
   },
   {
-    id: 'kb-cancellations-refunds',
-    title: 'Cancellations, Returns, Refunds & Warranties',
-    category: 'returns_refunds',
+    id: 'kb-buyer-protection',
+    title: '72-Hour Buyer Protection System & Qualifying Complaints',
+    category: 'orders_payments',
+    audience: 'buyer',
     owner: 'Payments & Disputes Team',
-    version: '1.2',
-    lastReviewed: '2026-12-19',
+    version: '2.0',
+    lastReviewed: '2026-12-20',
     summary:
-      'Rules for cancelling unshipped orders, 72-hour post-delivery protection, return shipping responsibility, and seller vs. manufacturer warranties.',
+      'How the 3-day (72-hour) Buyer Protection countdown works, what issues qualify, and why open complaints stay protected until resolved.',
     content: [
-      '1. Pre-Dispatch Cancellation: Buyers can cancel an order automatically if the item has not yet been dispatched by the seller or claimed by a courier, restoring listing stock automatically.',
-      '2. 72-Hour Post-Delivery Protection: If a device arrives damaged, locked, or materially differs from its seller-reported listing specs, reject it at handover or open a dispute within 72 hours of verified delivery. Either party may request a formal appeal within 7 days of an arbitration decision.',
-      '3. Return Delivery Costs & Fault Attribution: When a return is approved due to a seller-caused defect, undisclosed fault, or wrong item, the seller bears return logistics costs. If a delivery provider caused transit damage, BenchTech separates courier liability from the seller.',
-      '4. Marketplace Protection vs. Store & Manufacturer Warranties: BenchTech’s 72-hour protection covers initial arrival and specification inspection without limiting statutory consumer rights. Faults discovered after 72 hours fall under the seller’s stated Store Warranty (listed on the product page) or the OEM Manufacturer Warranty.',
+      '1. When the 72-Hour Countdown Starts: Buyer Protection lasts three full days (72 hours) and begins ONLY after confirmed and OTP-verified delivery—never at dispatch or courier pickup.',
+      '2. Qualifying Complaint Categories: Product not matching its description/specs, wrong product delivered, counterfeit or misrepresented device, damaged item, missing accessories/components, defective device, delivery reported without receipt, or other qualifying order problems.',
+      '3. Active Complaints Never Expire Mid-Review: Any complaint submitted within the 72-hour period stays active until BenchTech investigates evidence from both parties and records a final resolution—even if the 72-hour clock passes while under review.',
+      '4. Early Seller Settlement Never Removes Buyer Rights: Even when a T2 or T3 seller receives early settlement upon verified delivery, buyers retain their full 72-hour right to file a valid complaint and receive an approved refund.',
     ],
-    keywords: ['refund', 'cancel', 'return', 'warranty', 'dispute', 'appeal', 'money back', 'defective', 'damaged', 'wrong item'],
+    keywords: [
+      'buyer protection',
+      '72 hours',
+      '3 days',
+      'complaint',
+      'dispute',
+      'countdown',
+      'escrow',
+      'inspection',
+    ],
+  },
+  {
+    id: 'kb-seller-protection-disputes',
+    title: 'Seller Protection, Dispute Resolution, Return Shipping & Appeals',
+    category: 'returns_refunds',
+    audience: 'both',
+    owner: 'Payments & Disputes Team',
+    version: '2.0',
+    lastReviewed: '2026-12-20',
+    summary:
+      'How BenchTech protects sellers against abusive claims, reviews two-sided evidence, assigns fault fairly, handles return shipping, and processes 7-day appeals.',
+    content: [
+      '1. Two-Sided Evidence Review: When a buyer opens a complaint with supporting evidence, the seller receives an email and dashboard notice with 48 hours to submit pre-dispatch photos, serial/IMEI logs, and counter-evidence.',
+      '2. Protection Against Unjustified Reputation Penalties: Merely receiving a buyer complaint NEVER automatically lowers a seller’s reputation score. Only confirmed seller-fault decisions affect reputation metrics.',
+      '3. Order-Level Payout Isolation & Fault Attribution: A dispute holds only unpaid funds on that specific order—unrelated undisputed orders settle normally. BenchTech assigns explicit responsibility (Seller, Delivery Provider, Buyer, or Shared) so courier transit damage is separated from seller fault.',
+      '4. Return Logistics & Post-Inspection Warranties: For seller-caused defects or wrong items, the seller bears return logistics costs. Faults appearing after 72 hours fall under the seller’s stated Store Warranty or OEM Manufacturer Warranty (buyers can click Open Warranty Claim on completed orders).',
+      '5. Formal 7-Day Appeals & Escalation: Both buyers and sellers receive written reasons for every decision and may submit a formal appeal within 7 days (or open a Support Escalation ticket here in the Help Centre).',
+    ],
+    keywords: [
+      'seller protection',
+      'dispute',
+      'appeal',
+      'abusive',
+      'return',
+      'shipping',
+      'refund',
+      'warranty',
+      'escalate',
+    ],
+  },
+  {
+    id: 'kb-seller-reputation-tiers',
+    title: 'Seller Reputation Score, Official T1 / T2 / T3 Tiers & Buyer Reputation',
+    category: 'seller_reputation_tiers',
+    audience: 'both',
+    owner: 'Trust & Marketplace Operations',
+    version: '2.0',
+    lastReviewed: '2026-12-20',
+    summary:
+      'How the 0–100 Seller Reputation score is calculated across 7 verified factors, strict T1/T2/T3 settlement tiers (no T0 or rolling reserves), and privacy-safe Buyer Reputation.',
+    content: [
+      '1. 7 Data-Backed Reputation Factors: Seller Reputation (0–100) is calculated from real BenchTech records across Product Accuracy (22%), Order Fulfilment (18%), Customer Satisfaction from verified reviews (18%), Delivery Performance (15%), Dispute Conduct (10%), Consistency Over Time (9%), and Responsiveness (8%).',
+      '2. Official 3-Tier Settlement Structure (No T0, No Rolling Reserves): T1 – Developing Seller receives 100% after the 72-hour Buyer Protection period; T2 – Established Seller receives 50% immediately after verified delivery and 50% after 72 hours; T3 – Trusted Seller receives 100% immediately after verified delivery (within 24 hours).',
+      '3. Strictly Earned Promotion: T2 (≥ 80/100 score, ≥ 15 verified orders, ≤ 3% confirmed fault rate) and T3 (≥ 92/100 score, ≥ 50 verified orders, ≥ 4.7★ across ≥ 10 reviews, ≤ 1% confirmed fault rate, ≥ 3 active months) are earned solely through performance—subscriptions, ad spend, and registration age never grant higher tiers.',
+      '4. Privacy-Safe Buyer Reputation: Sellers see verified account status, completed purchase count, and completion reliability on incoming orders—private complaints, personal data, and confidential risk signals are never exposed.',
+    ],
+    keywords: [
+      'reputation',
+      'score',
+      'tier',
+      't1',
+      't2',
+      't3',
+      'settlement',
+      'payout',
+      'buyer reputation',
+      'reviews',
+    ],
+  },
+  {
+    id: 'kb-storefront-listings',
+    title: 'Managing Your Storefront, General Locations & Listing Requirements',
+    category: 'storefront_listings',
+    audience: 'seller',
+    owner: 'Seller Experience Team',
+    version: '1.1',
+    lastReviewed: '2026-12-20',
+    summary:
+      'How to configure your business description, areas of specialisation, general operating area, delivery arrangements, and accurate device listings.',
+    content: [
+      '1. Storefront Profile (/seller/store): Provide a meaningful business description (40+ characters), select your Areas of Specialisation (Smartphones, Laptops, Networking, Gaming, etc.), and clearly describe your Delivery Arrangements and realistic non-guaranteed timeframes.',
+      '2. General Operating Area Privacy: Select your general neighbourhood (e.g., Wuse, Abuja; Garki, Abuja; Gwarinpa, Abuja; Ikeja, Lagos) so buyers can filter nearby stores. Never enter exact shop numbers, street addresses, or private residential addresses in public storefront fields.',
+      '3. Accurate Seller-Reported Listings: Disclose battery health and any known physical defects/repairs on used devices, affirm lawful ownership, and keep stock quantities accurate in Seller Inventory. Sellers must confirm and dispatch paid orders within 24 hours or report Unable to Fulfil promptly.',
+    ],
+    keywords: [
+      'storefront',
+      'location',
+      'area',
+      'specialisation',
+      'listing',
+      'battery',
+      'defects',
+      'delivery',
+      '24h',
+    ],
   },
   {
     id: 'kb-seller-verification',
-    title: 'One-Time Seller Verification vs. Per-Product Verification',
+    title: 'One-Time Seller Verification (KYC/KYB) vs. Transaction Performance',
     category: 'seller_verification',
+    audience: 'both',
     owner: 'Trust & Compliance Desk',
-    version: '1.0',
-    lastReviewed: '2026-10-25',
+    version: '1.2',
+    lastReviewed: '2026-12-20',
     summary:
-      'Sellers complete KYC/KYB once at onboarding and only submit device-specific proof (IMEI/serial) when listing new hardware.',
+      'How one-time KYC/KYB onboarding works, what verification badges mean, and why verification is separate from Seller Reputation.',
     content: [
-      '1. One-Time Seller Onboarding: Individual Sellers (Personal Info, Government ID + Selfie, Residential Address, Personal Bank Match) and Registered Businesses (CAC, TIN, Representative ID, Business Address, Corporate Bank Match) verify once.',
-      '2. No Repeat KYC for Listings: Once your seller account is Verified, you never repeat identity or bank onboarding when posting new products.',
-      '3. Per-Product Evidence: Each phone, laptop, or console listing requires accurate specs, real hardware photos, and a unique IMEI or Serial Number (only the last 4 digits are shown publicly).',
+      '1. One-Time Onboarding: Sellers submit government ID, selfie, address proof, CAC documents (for registered businesses), and matching Nigerian bank details once at /seller/onboarding. Standard checks approve automatically while flagged extreme cases route to manual Admin review.',
+      '2. Clear Distinction: Verification badges confirm identity, bank, or business registration checks completed—they are shown alongside (never in place of) a seller’s live Reputation Bar and Tier, and do not mean BenchTech independently inspected each individual device.',
+      '3. Private KYC Document Storage: Identity and CAC documents are stored in private encrypted buckets accessible only to the seller and authorized BenchTech compliance admins via short-lived signed URLs.',
     ],
-    keywords: ['seller', 'verify', 'verification', 'kyc', 'cac', 'nin', 'bank', 'listing', 'imei', 'serial'],
+    keywords: [
+      'kyc',
+      'kyb',
+      'verify',
+      'verification',
+      'nin',
+      'cac',
+      'badge',
+      'onboarding',
+      'seller',
+    ],
   },
   {
-    id: 'kb-delivery-operations',
-    title: 'Abuja Delivery Procedures & Exception Handling',
-    category: 'delivery',
-    owner: 'Logistics & Courier Operations',
-    version: '1.0',
-    lastReviewed: '2026-10-25',
+    id: 'kb-delivery-handover',
+    title: 'Delivery Options, Pre-Dispatch Evidence & 6-Digit Handover OTP',
+    category: 'delivery_pickup',
+    audience: 'both',
+    owner: 'Delivery Operations',
+    version: '1.2',
+    lastReviewed: '2026-12-20',
     summary:
-      'How Abuja dispatch works across Wuse 2, Banex, Gwarinpa, Maitama, and what happens if collection or delivery fails.',
+      'How sellers prepare pre-dispatch photos, how couriers complete OTP verification, and how delivery exceptions are handled.',
     content: [
-      '1. Authorized Couriers: Only users granted Deliverer access by Admin can claim delivery runs and verify buyer handover OTPs.',
-      '2. Delivery Exceptions: If a buyer is unreachable, requests a reschedule, or rejects a device on physical inspection, the courier logs a formal Delivery Exception.',
-      '3. Failed Collection / Missing Parcel: Any overdue dispatch or missing parcel is routed to the Delivery Operations queue (Priority P2) for immediate investigation.',
+      '1. Pre-Dispatch Evidence: Before handing an item to a courier, sellers capture condition photos, packaging photos, and serial/IMEI records inside Seller Orders.',
+      '2. Private Buyer OTP: Only the buyer sees the 6-digit Handover OTP on their order page—never the seller. Couriers cannot complete handover without the buyer’s valid OTP after physical inspection.',
+      '3. Exceptions & Unshipped Cancellations: Buyers can cancel unshipped orders for an automatic refund and stock restoration. Delivery exceptions hold seller payouts pending evidence review.',
     ],
-    keywords: ['delivery', 'courier', 'dispatch', 'late', 'delay', 'missing', 'pickup', 'banex', 'abuja'],
+    keywords: [
+      'delivery',
+      'courier',
+      'otp',
+      'handover',
+      'pickup',
+      'dispatch',
+      'tracking',
+      'rider',
+    ],
   },
   {
     id: 'kb-account-security',
-    title: 'Account Login, Google Sign-In & Password Recovery',
-    category: 'account',
-    owner: 'Platform Engineering',
-    version: '1.0',
-    lastReviewed: '2026-10-25',
+    title: 'Account Login, Google Sign-In, Staff Permissions & Security',
+    category: 'account_security',
+    audience: 'both',
+    owner: 'Security & Support',
+    version: '1.1',
+    lastReviewed: '2026-12-20',
     summary:
-      'Signing in with email or Google OAuth, resetting passwords via admin@shopbenchtech.com, and reporting compromised accounts.',
+      'Signing in with email or Google OAuth, password resets via admin@shopbenchtech.com, staff RBAC protections, and reporting compromised accounts.',
     content: [
-      '1. Password Recovery: Use the Forgot Password page or Account Settings (/settings) to receive a reset link sent from admin@shopbenchtech.com.',
-      '2. Google Sign-In: Buyers and sellers can sign in or register using Google OAuth. New sellers are routed to /seller/onboarding to complete one-time verification.',
-      '3. Account Compromise (P1 Critical): If you suspect unauthorized access to your account or payout bank details, open a Trust & Safety ticket immediately.',
+      '1. Password Recovery & Notifications: Password resets and security/order alerts are delivered from admin@shopbenchtech.com via Zoho Mail / Supabase SMTP.',
+      '2. Financial Staff RBAC: Delegated store/branch staff cannot alter payout bank details or request bank withdrawals unless explicitly granted finance permission by the business owner.',
+      '3. Account Compromise (P1 Critical): If you suspect unauthorized access to your account or bank details, submit a P1 Trust & Safety ticket immediately.',
     ],
-    keywords: ['login', 'password', 'reset', 'google', 'account', 'hacked', 'compromised', 'settings', 'theme'],
+    keywords: [
+      'login',
+      'password',
+      'reset',
+      'google',
+      'account',
+      'rbac',
+      'staff',
+      'hacked',
+      'security',
+    ],
   },
   {
     id: 'kb-fees-commissions',
-    title: 'Marketplace Fees, Seller Plans, Listings & Payout Settlement',
+    title: 'Marketplace Fees, Seller Plans, Unlimited Listings & Advertising Rules',
     category: 'policies_fees',
+    audience: 'seller',
     owner: 'Finance & Operations',
-    version: '1.1',
-    lastReviewed: '2026-12-19',
+    version: '1.3',
+    lastReviewed: '2026-12-20',
     summary:
-      'Free, Pro, and Pro Max seller commission rates, gifted vs. ₦250 extra listings, Pay-When-You-Sell ad rules, and Nigerian bank payout timelines.',
+      'Free, Pro, and Pro Max commission rates, ₦250 extra listings, plan expiry continuity, ad attribution rules, and post-payout recovery.',
     content: [
-      '1. Commission Rates & Gifted Listings: Free sellers pay 7% marketplace commission and receive 5 gifted listings. Pro Sellers (₦5,000/month, 25 gifted listings) and Pro Max Sellers (₦12,000/month, 75 gifted listings) pay a reduced 5% commission. Every seller can publish unlimited extra listings at ₦250 per listing.',
-      '2. Plan Continuity: If a paid Pro or Pro Max plan expires, existing live listings are never deleted—commission reverts to 7% on new sales and pro-only tools pause until renewal.',
-      '3. Promotions & Ad Attribution: Pay-When-You-Sell promotions charge 2.5% only on attributed orders completed within the 7-day attribution window (reversed if the order is fully refunded). Sponsored Search campaigns use prepaid click credits with daily spend caps.',
-      '4. Bank Settlements: Funds for each order become available after the 72-hour post-delivery Buyer Protection Hold (unless that specific order has an active dispute). Withdrawn funds settle to your verified Nigerian bank account within 24 business hours.',
+      '1. Commission & Listing Credits: Free sellers pay 7% commission (5 gifted listings); Pro Sellers (₦5,000/month, 25 gifted listings) and Pro Max Sellers (₦12,000/month, 75 gifted listings) pay 5% commission. Every seller can publish unlimited extra listings at ₦250 each.',
+      '2. Plan Expiry Continuity: If a Pro or Pro Max plan expires, existing live listings are never deleted and open orders continue normally—commission reverts to 7% on new sales and pro-only tools pause until renewal.',
+      '3. Advertising Rules: Pay-When-You-Sell charges 2.5% on orders attributed within 7 days (max one attribution per order; reversed on full refund). Sponsored Search uses prepaid click credits up to daily spend caps with bot/duplicate filtering.',
+      '4. Bank Disbursements & Recovery: Withdrawn funds from your available Seller Wallet settle to your verified Nigerian bank account within 24 business hours. Post-payout refunds or chargebacks are recovered by offsetting available or future payouts.',
     ],
-    keywords: ['fee', 'commission', 'pro', 'pro max', 'listing', 'payout', 'withdraw', 'bank', 'wallet', 'ads', 'sponsored'],
+    keywords: [
+      'fee',
+      'commission',
+      'pro',
+      'pro max',
+      'listing',
+      'payout',
+      'withdraw',
+      'bank',
+      'ads',
+      'sponsored',
+      'clawback',
+    ],
   },
 ]

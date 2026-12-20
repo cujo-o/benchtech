@@ -4,9 +4,9 @@ import { Lock, Mail, ArrowLeft } from 'lucide-react'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = {
-  title: 'Privacy Policy | BenchTech Abuja',
+  title: 'Privacy Policy | BenchTech',
   description:
-    'Official Privacy Policy, NDPA Compliance, and Google OAuth Data Collection & Usage Disclosure for BenchTech (shopbenchtech.com).',
+    'Official Privacy Policy, NDPA Compliance, Location & Reputation Privacy Controls, and Google OAuth Data Usage Disclosure for BenchTech (shopbenchtech.com).',
 }
 
 export default function PrivacyPolicyPage() {
@@ -31,7 +31,7 @@ export default function PrivacyPolicyPage() {
               BenchTech Privacy Policy
             </h1>
             <p className="text-xs text-slate-400">
-              Last Updated: December 19, 2026 &bull; Website: https://shopbenchtech.com
+              Last Updated: December 20, 2026 &bull; Website: https://shopbenchtech.com
             </p>
           </div>
 
@@ -40,7 +40,7 @@ export default function PrivacyPolicyPage() {
               1. Overview &amp; Scope
             </h2>
             <p className="text-slate-600 dark:text-slate-300">
-              BenchTech Technologies (&quot;BenchTech&quot;, &quot;we&quot;, &quot;our&quot;, or &quot;us&quot;) operates the BenchTech online electronics marketplace at <code>https://shopbenchtech.com</code>. This Privacy Policy explains what personal data we collect from buyers, sellers, and delivery partners, how we use and protect that data, and how we comply with Google OAuth API policies and the Nigeria Data Protection Act (NDPA).
+              BenchTech Technologies (&quot;BenchTech&quot;, &quot;we&quot;, &quot;our&quot;, or &quot;us&quot;) operates the BenchTech online electronics marketplace at <code>https://shopbenchtech.com</code>. This Privacy Policy explains what personal data we collect from buyers, sellers, and delivery partners, why we collect it, how we protect it, and your rights under the Nigeria Data Protection Act (NDPA) and Google OAuth API policies.
             </p>
           </section>
 
@@ -50,48 +50,55 @@ export default function PrivacyPolicyPage() {
             </h2>
             <ul className="list-disc pl-5 space-y-1.5 text-slate-600 dark:text-slate-300">
               <li>
-                <strong>Google OAuth User Data:</strong> When you choose &quot;Continue with Google&quot;, we collect your basic Google profile details: your full name, email address, and profile picture URL (<code>openid</code>, <code>email</code>, and <code>profile</code> scopes). We do not request access to your contacts, Gmail messages, Google Drive, or calendar.
+                <strong>Google OAuth User Data:</strong> When you choose &quot;Continue with Google&quot;, we collect your basic Google profile details: full name, email address, and profile picture URL (<code>openid</code>, <code>email</code>, and <code>profile</code> scopes). We never request access to your contacts, Gmail messages, Google Drive, or calendar.
               </li>
               <li>
-                <strong>Account, Order &amp; Dispute Data:</strong> Phone numbers, Abuja delivery addresses, order references, private handover OTP codes, pre-dispatch/handover evidence photos, dispute/appeal records, and customer support messages.
+                <strong>Account, Order &amp; Dispute Data:</strong> Phone numbers, delivery destinations, order references, private handover OTP codes, pre-dispatch/handover evidence photos, verified buyer reviews, dispute/appeal records, and customer support messages.
               </li>
               <li>
-                <strong>Seller Verification Data (KYC/KYB):</strong> For registered sellers, we collect legal identity documents (NIN/Passport/Driver&apos;s License), live selfie photos, CAC corporate documents, residential/business address proofs, and Nigerian bank account details for payout verification.
+                <strong>Seller Verification &amp; Storefront Data:</strong> For sellers, we collect private KYC/KYB onboarding documents (government ID, live selfie, CAC documents, address proof, and payout bank details) separately from public storefront details (business name, description, specialisations, general operating area, and delivery arrangements).
               </li>
               <li>
-                <strong>Anti-Fraud &amp; Analytics Signals:</strong> Short-lived hashed session/IP fingerprints used solely to prevent duplicate bot traffic in product views and Sponsored Search click billing.
+                <strong>Anti-Fraud &amp; Analytics Signals:</strong> Short-lived hashed session/IP signals used strictly to filter automated bots and rapid duplicate clicks in product views and Sponsored Search billing.
               </li>
             </ul>
           </section>
 
           <section className="space-y-2">
             <h2 className="text-base font-black text-slate-900 dark:text-white">
-              3. How We Use Your Data &amp; Service Providers
+              3. Location Privacy &amp; Buyer / Seller Reputation Privacy
             </h2>
             <ul className="list-disc pl-5 space-y-1.5 text-slate-600 dark:text-slate-300">
-              <li>Creating and authenticating your buyer, seller, team staff, or delivery partner account via Supabase Auth.</li>
-              <li>Processing payments via Paystack (BenchTech never stores full debit/credit card numbers), holding payouts during the 72-hour post-delivery Buyer Protection Hold, and disbursing net proceeds to verified seller bank accounts.</li>
-              <li>Verifying seller identities once at onboarding, preventing duplicate/stolen device listings, and auditing sensitive staff permission changes.</li>
-              <li>Sending authentication, order lifecycle, payout, and security notifications from <code>admin@shopbenchtech.com</code> via Zoho Mail / Supabase SMTP.</li>
-              <li>Powering the Compare Specs AI Advisor using only public listing specifications and your comparison question—private account, KYC, or order personal data is never sent to third-party AI models.</li>
+              <li>
+                <strong>General Operating Area Only:</strong> Public seller storefronts display only the seller&apos;s chosen general neighbourhood/operating area (e.g., Wuse, Abuja or Gwarinpa, Abuja) for buyer convenience. Private residential addresses, street numbers, and KYC address proofs are never displayed publicly.
+              </li>
+              <li>
+                <strong>Buyer Reputation Privacy:</strong> To help sellers assess order reliability without violating buyer privacy, sellers handling a buyer&apos;s order see only high-level verified reliability indicators (account verified status, completed order count, and completion rate). Private complaints, sensitive personal information, and confidential internal fraud indicators are never publicly exposed.
+              </li>
             </ul>
           </section>
 
           <section className="space-y-2">
             <h2 className="text-base font-black text-slate-900 dark:text-white">
-              4. Data Sharing, Security &amp; Google Limited Use Compliance
+              4. How We Use &amp; Share Data (Service Providers)
             </h2>
-            <p className="text-slate-600 dark:text-slate-300">
-              BenchTech&apos;s use and transfer of information received from Google APIs to any other app adheres to the Google API Services User Data Policy, including the Limited Use requirements. We never sell user data to third parties or use Google OAuth data for third-party advertising. All data is encrypted in transit (HTTPS/TLS) and at rest, protected by Row-Level Security, least-privilege financial role checks, and private storage buckets for verification documents.
-            </p>
+            <ul className="list-disc pl-5 space-y-1.5 text-slate-600 dark:text-slate-300">
+              <li>Authentication and database hosting via Supabase with Row-Level Security and private signed-URL buckets for KYC documents.</li>
+              <li>Payment processing via Paystack (BenchTech never stores full debit/credit card numbers) and T1/T2/T3 seller payout settlement.</li>
+              <li>Transactional order, delivery, Buyer Protection, dispute, appeal, payout, and tier notifications sent from <code>admin@shopbenchtech.com</code> via Zoho Mail / Supabase SMTP.</li>
+              <li>Compare Specs AI Advisor receives only public listing specifications and your comparison question—private account, KYC, or order personal data is never sent to AI models.</li>
+            </ul>
           </section>
 
           <section className="space-y-2">
             <h2 className="text-base font-black text-slate-900 dark:text-white">
-              5. Data Retention, Access &amp; Deletion
+              5. Security, Google Limited Use Compliance &amp; User Rights
             </h2>
             <p className="text-slate-600 dark:text-slate-300">
-              We retain account, payout, and dispute records only as long as your account is active or as required for financial audit and fraud-prevention compliance. You may update your profile details in <Link href="/settings" className="text-blue-600 underline">Account Settings</Link> or request access, correction, or full erasure of your account and personal data at any time by contacting us at:
+              BenchTech&apos;s use and transfer of information received from Google APIs adheres to the Google API Services User Data Policy, including Limited Use requirements. We never sell personal data to third parties or use Google OAuth data for third-party advertising. Data is encrypted in transit (HTTPS/TLS) and at rest, protected by least-privilege financial RBAC checks and audit logs.
+            </p>
+            <p className="text-slate-600 dark:text-slate-300">
+              You have the right to access, correct, export, or request deletion of your personal data at any time via <Link href="/settings" className="text-blue-600 underline">Account Settings</Link> or by contacting us at:
             </p>
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-4 text-xs font-bold">
               <span className="flex items-center gap-1.5">

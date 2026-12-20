@@ -2,6 +2,8 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { getSellerListingBillingSummary } from '@/lib/seller/listingBilling'
+import { computeSellerReputation } from '@/lib/reputation/engine'
+import { SellerReputationBar } from '@/components/reputation/SellerReputationBar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -37,6 +39,7 @@ export default async function SellerDashboardPage() {
     { data: orders },
     { data: enquiries },
     listingBilling,
+    sellerReputation,
   ] = await Promise.all([
     supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
     supabase
@@ -55,6 +58,7 @@ export default async function SellerDashboardPage() {
       .eq('seller_id', user.id)
       .eq('status', 'new'),
     getSellerListingBillingSummary(user.id),
+    computeSellerReputation(user.id),
   ])
 
   const allProducts = products || []
@@ -256,6 +260,41 @@ export default async function SellerDashboardPage() {
           </div>
         </div>
       )}
+
+      {/* Seller Reputation & Trust Tier Card */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-5 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-black text-slate-900 dark:text-white">
+              Seller Reputation &amp; Settlement Tier
+            </h2>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              {sellerReputation.tierDef.settlementSummary}
+            </p>
+          </div>
+          <Link href="/seller/reputation">
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs font-bold rounded-xl h-8 px-3 border-slate-200 dark:border-slate-700 gap-1 cursor-pointer"
+            >
+              <span>Reputation Dashboard</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Button>
+          </Link>
+        </div>
+        <SellerReputationBar
+          score={sellerReputation.score}
+          tier={sellerReputation.tier}
+          tierLabel={sellerReputation.tierDef.fullLabel}
+          completedOrders={sellerReputation.completedOrders}
+          hasSufficientHistory={sellerReputation.hasSufficientHistory}
+          averageRating={sellerReputation.averageRating}
+          verifiedReviewCount={sellerReputation.verifiedReviewCount}
+          productAccuracyPercent={sellerReputation.productAccuracyPercent}
+          fulfilmentRatePercent={sellerReputation.fulfilmentRatePercent}
+        />
+      </div>
 
       {/* Plan, Gifted Listings & Wallet Strip */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">

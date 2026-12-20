@@ -9,6 +9,8 @@ import { EarlyPayoutModal } from '@/app/seller/payouts/EarlyPayoutModal'
 import { DispatchModal } from './DispatchModal'
 import { OrderLifecycleControls } from './OrderLifecycleControls'
 import { respondToBuyingRequestAction } from '@/app/seller/proActions'
+import { computeBuyerReputationsBatch } from '@/lib/reputation/engine'
+import { BuyerTrustBadge } from '@/components/reputation/BuyerTrustBadge'
 import {
   Package,
   Truck,
@@ -64,6 +66,10 @@ export default async function SellerOrdersPage({
 
   const rawPaidOrders = paidOrders || []
   const allInquiries = inquiries || []
+
+  const buyerRepMap = await computeBuyerReputationsBatch(
+    rawPaidOrders.map((o) => String(o.buyer_id || '')).filter(Boolean)
+  )
 
   const adminDb = getAdminDb()
   const orderIds = rawPaidOrders.map((o) => o.id)
@@ -493,6 +499,9 @@ export default async function SellerOrdersPage({
                       <span className="inline-block text-[10px] text-blue-600 dark:text-blue-400 font-semibold pt-0.5">
                         • Verified Logistics Delivery
                       </span>
+                      <div className="pt-1">
+                        <BuyerTrustBadge buyer={buyerRepMap.get(order.buyer_id)} />
+                      </div>
                     </div>
 
                     <div className="md:col-span-3 text-left md:text-right border-t md:border-t-0 md:border-l border-slate-100 dark:border-slate-800 md:pl-4 space-y-0.5">

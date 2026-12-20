@@ -89,6 +89,85 @@ export async function settlePaystackTransaction(
   const now = new Date().toISOString()
 
   /* =========================================================================
+     0. ATOMIC PAYSTACK REFERENCE LOCK (Prevents webhook vs redirect race!)
+        Uses the live UNIQUE constraint `payment_records_paystack_reference_key`.
+        If two requests arrive in the same millisecond, Postgres rejects the
+        second INSERT with code 23505 before any wallet credit or order insert.
+     ========================================================================= */
+  const lockUserId =
+    String(meta.buyer_id || meta.seller_id || actingUserId || '').trim() || null
+
+  let acquiredLock = false
+  if (lockUserId) {
+    const { error: lockErr } = await adminDb.from('payment_records').insert({
+      paystack_reference: reference,
+      user_id: lockUserId,
+      payment_purpose: purpose,
+      amount: paidAmountNaira,
+      currency: 'NGN',
+      status: 'processing',
+      channel: tx.channel || 'paystack',
+      created_at: now,
+      updated_at: now,
+    })
+
+    if (lockErr) {
+      if (lockErr.code === '23505') {
+        // Another concurrent request already claimed or settled this exact Paystack reference.
+        if (purpose === 'marketplace_order') {
+          let existingOrders = (
+            await adminDb
+              .from('orders')
+              .select('id, order_number')
+              .eq('payment_reference', reference)
+          ).data
+
+          // Brief wait if the winning request is still inserting order rows
+          if (!existingOrders || existingOrders.length === 0) {
+            await new Promise((r) => setTimeout(r, 350))
+            existingOrders = (
+              await adminDb
+                .from('orders')
+                .select('id, order_number')
+                .eq('payment_reference', reference)
+            ).data
+          }
+
+          return {
+            verified: true,
+            purpose: 'marketplace_order',
+            alreadyProcessed: true,
+            orderId: existingOrders?.[0]?.id,
+            orderNumber: existingOrders?.[0]?.order_number || undefined,
+            orderIds: (existingOrders || []).map((o) => o.id),
+          }
+        }
+
+        return {
+          verified: true,
+          purpose,
+          alreadyProcessed: true,
+          creditedAmount: paidAmountNaira,
+        }
+      }
+      // Non-unique lock error (e.g. FK constraint): fall through to purpose-specific idempotency checks
+    } else {
+      acquiredLock = true
+    }
+  }
+
+  const releaseProcessingLock = async () => {
+    if (!acquiredLock) return
+    try {
+      await adminDb
+        .from('payment_records')
+        .delete()
+        .eq('paystack_reference', reference)
+        .eq('status', 'processing')
+    } catch {}
+  }
+
+  /* =========================================================================
      1. AD WALLET TOP-UP
      ========================================================================= */
   if (purpose === 'ad_wallet_topup') {
@@ -892,12 +971,29 @@ export async function settlePaystackTransaction(
   revalidatePath('/admin/orders')
 
   if (createdOrderIds.length === 0) {
+    await releaseProcessingLock()
     return {
       verified: false,
       purpose,
       message: 'Payment succeeded but order creation encountered a database error. Please contact support with your reference.',
     }
   }
+
+  try {
+    await adminDb.from('payment_records').upsert(
+      {
+        paystack_reference: reference,
+        user_id: buyerId,
+        payment_purpose: 'marketplace_order',
+        amount: paidAmountNaira,
+        currency: 'NGN',
+        status: 'paid',
+        channel: tx.channel || 'paystack',
+        updated_at: now,
+      },
+      { onConflict: 'paystack_reference' }
+    )
+  } catch {}
 
   return {
     verified: true,

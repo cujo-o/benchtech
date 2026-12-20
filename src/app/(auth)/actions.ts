@@ -4,16 +4,8 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { headers } from 'next/headers'
 import { createClient } from '@/lib/supabase/server'
-import { createClient as createAdminClient } from '@supabase/supabase-js'
+import { getAdminDb } from '@/lib/supabase/admin'
 
-function getAdminClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  return createAdminClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
-}
 
 async function getOrigin() {
   const headersList = await headers()
@@ -27,7 +19,7 @@ async function getOrigin() {
 
 async function findExistingAuthUserByEmail(email: string) {
   const cleanEmail = email.trim().toLowerCase()
-  const adminDb = getAdminClient()
+  const adminDb = getAdminDb()
 
   if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
     try {
@@ -161,7 +153,7 @@ export async function signIn(formData: FormData) {
     }
   }
 
-  const adminDb = getAdminClient()
+  const adminDb = getAdminDb()
   const { data: profile } = await adminDb
     .from('profiles')
     .select('*')
@@ -238,7 +230,7 @@ export async function signUp(formData: FormData) {
   }
 
   const supabase = await createClient()
-  const adminDb = getAdminClient()
+  const adminDb = getAdminDb()
   const origin = await getOrigin()
 
   const isSellerIntent = accountRole === 'seller'
@@ -360,7 +352,7 @@ export async function verifyEmailOtpAction(email: string, code: string) {
     }
   }
 
-  const adminDb = getAdminClient()
+  const adminDb = getAdminDb()
   const { data: profile } = await adminDb
     .from('profiles')
     .select('*')
@@ -474,7 +466,7 @@ export async function updateUserPassword(formData: FormData) {
   }
 
   try {
-    const adminDb = getAdminClient()
+    const adminDb = getAdminDb()
     await adminDb.from('audit_events').insert({
       actor_id: user.id,
       action: 'password_changed',

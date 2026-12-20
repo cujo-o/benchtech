@@ -9,6 +9,11 @@ export type OrderEmailEvent =
   | 'delivery_verified_seller'
   | 'payment_confirmed_seller'
   | 'payout_released_seller'
+  | 'dispute_opened_seller'
+  | 'dispute_opened_buyer'
+  | 'dispute_response_buyer'
+  | 'dispute_resolved'
+  | 'tier_updated_seller'
 
 export interface OrderStatusEmailParams {
   recipientUserId: string

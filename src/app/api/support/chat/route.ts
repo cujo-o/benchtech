@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { createClient as createAdminClient } from '@supabase/supabase-js'
+import { getAdminDb } from '@/lib/supabase/admin'
 import {
   APPROVED_KNOWLEDGE_BASE,
   SUPPORT_OPERATING_HOURS,
@@ -10,14 +10,6 @@ import {
   getProductDetailsTool,
 } from '@/app/help/actions'
 
-function getAdminDb() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  return createAdminClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
-}
 
 export async function POST(request: Request) {
   try {

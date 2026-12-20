@@ -16,12 +16,14 @@ import {
 } from 'lucide-react'
 
 const DISPUTE_REASONS = [
-  { id: 'not_as_described', label: 'Item not as described (Specs / Battery mismatch)' },
-  { id: 'item_damaged', label: 'Item arrived damaged or defective' },
-  { id: 'wrong_item', label: 'Wrong item received' },
-  { id: 'item_not_received', label: 'Item not received' },
-  { id: 'missing_accessories', label: 'Missing accessories or contents' },
-  { id: 'other', label: 'Other issue' },
+  { id: 'not_as_described', label: 'Product does not match its description (Specs / Condition / Battery mismatch)' },
+  { id: 'wrong_item', label: 'Wrong product delivered' },
+  { id: 'counterfeit_misrepresented', label: 'Counterfeit or misrepresented product' },
+  { id: 'item_damaged', label: 'Damaged product on arrival' },
+  { id: 'missing_accessories', label: 'Missing accessories or components' },
+  { id: 'defective_item', label: 'Defective or non-functional product' },
+  { id: 'item_not_received', label: 'Delivery reported but product not received' },
+  { id: 'other', label: 'Other qualifying order-related problem' },
 ]
 
 export default function RaiseDisputePage() {

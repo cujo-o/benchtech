@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server'
 import { getAdminDb } from '@/lib/supabase/admin'
 import { restoreOrderInventoryStock } from '@/lib/inventory/stockSafety'
 import { getPlatformPolicyConfig } from '@/lib/platformSettings'
+import { sendOrderStatusNotificationEmail } from '@/lib/notifications/orderEmail'
 
 async function requireAdmin() {
   const supabase = await createClient()
@@ -151,7 +152,14 @@ export async function adminReleaseOrderPayout(orderId: string): Promise<void> {
 
   if (!order || order.payout_status === 'paid') return
 
-  const payoutAmount = Number(order.seller_payout || order.amount || 0)
+  const fullPayout = Math.max(0, Number(order.seller_payout || order.amount || 0))
+  const alreadyReleasedPct = order.early_payout_claimed
+    ? Math.min(100, Math.max(0, Number(order.early_payout_percentage || 0)))
+    : 0
+  const payoutAmount = Math.max(
+    0,
+    fullPayout - Math.round((fullPayout * alreadyReleasedPct) / 100)
+  )
 
   const { data: sellerProfile } = await adminDb
     .from('profiles')
@@ -1068,6 +1076,12 @@ export async function adminResolveDispute(
     .update({ dispute_status: 'resolved', updated_at: now })
     .eq('id', orderId)
 
+  const { data: disputeRow } = await adminDb
+    .from('disputes')
+    .select('id, case_number, buyer_id, seller_id')
+    .eq('id', disputeId)
+    .maybeSingle()
+
   await adminDb.from('audit_events').insert({
     actor_id: user.id,
     action: 'admin_resolved_dispute',
@@ -1082,9 +1096,60 @@ export async function adminResolveDispute(
     },
   })
 
+  if (disputeRow) {
+    const caseRef = disputeRow.case_number || disputeId.slice(0, 8)
+    const outcomeLabel =
+      resolution === 'release_to_seller'
+        ? 'Resolved in Seller’s Favor (Payout Released)'
+        : 'Resolved in Buyer’s Favor (Refund Approved)'
+    const decisionSummary = `${outcomeLabel}. Attributed responsibility: ${faultTag.replace(/_/g, ' ')}.${
+      reasonText ? ` Notes: ${reasonText}` : ''
+    } Either party may submit a formal appeal within 7 days of this decision.`
+
+    await Promise.all([
+      disputeRow.buyer_id
+        ? sendOrderStatusNotificationEmail({
+            recipientUserId: disputeRow.buyer_id,
+            orderId,
+            orderNumber: caseRef,
+            event: 'dispute_resolved',
+            subject: `Dispute Decision Recorded — Case ${caseRef}`,
+            headline: `Decision Issued for Case ${caseRef}`,
+            summary: decisionSummary,
+            ctaPath: `/disputes/${disputeId}`,
+            ctaLabel: 'View Decision & Appeal Options',
+            details: [
+              { label: 'Case Number', value: caseRef },
+              { label: 'Decision', value: outcomeLabel },
+              { label: 'Responsibility', value: faultTag.replace(/_/g, ' ') },
+            ],
+          })
+        : Promise.resolve(),
+      disputeRow.seller_id
+        ? sendOrderStatusNotificationEmail({
+            recipientUserId: disputeRow.seller_id,
+            orderId,
+            orderNumber: caseRef,
+            event: 'dispute_resolved',
+            subject: `Dispute Decision Recorded — Case ${caseRef}`,
+            headline: `Decision Issued for Case ${caseRef}`,
+            summary: decisionSummary,
+            ctaPath: `/disputes/${disputeId}`,
+            ctaLabel: 'View Decision & Appeal Options',
+            details: [
+              { label: 'Case Number', value: caseRef },
+              { label: 'Decision', value: outcomeLabel },
+              { label: 'Responsibility', value: faultTag.replace(/_/g, ' ') },
+            ],
+          })
+        : Promise.resolve(),
+    ])
+  }
+
   revalidatePath('/admin/disputes')
   revalidatePath(`/disputes/${disputeId}`)
   revalidatePath('/admin/orders')
+  revalidatePath('/seller/reputation')
 }
 
 /* =========================================================================

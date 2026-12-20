@@ -29,16 +29,27 @@ export async function assertSellerFinancialAccess(
 
   const normalizedEmail = (userEmail || profile.email || '').trim().toLowerCase()
 
-  // Check if this user is registered as a delegated staff member on any seller store
+  // Check if this user is registered as a delegated staff member on any seller store.
+  // Filters directly in Postgres by metadata->>email (case-insensitive) so it never
+  // depends on a global row window and cannot fail open as total audit rows grow.
   if (normalizedEmail) {
-    const { data: teamEvents } = await adminDb
+    const escapedEmail = normalizedEmail.replace(/[%_\\]/g, '\\$&')
+    const { data: teamEvents, error: rbacQueryErr } = await adminDb
       .from('audit_events')
       .select('actor_id, target_id, metadata, created_at')
       .eq('action', 'seller_team_member_updated')
+      .filter('metadata->>email', 'ilike', escapedEmail)
+      .neq('actor_id', userId)
       .order('created_at', { ascending: false })
-      .limit(200)
+      .limit(20)
 
-    // Find latest membership record matching this email where actor_id (store owner) !== userId
+    if (rbacQueryErr) {
+      return {
+        allowed: false,
+        error: 'Could not verify financial permissions right now. Please try again.',
+      }
+    }
+
     const latestDelegatedRecord = (teamEvents || []).find((ev) => {
       const meta = (ev.metadata || {}) as Record<string, unknown>
       const memberEmail = String(meta.email || '').trim().toLowerCase()

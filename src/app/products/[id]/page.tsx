@@ -14,6 +14,9 @@ import { CompareDrawer } from '@/components/CompareDrawer'
 import { ShareButton } from '@/components/storefront/ShareButton'
 import { formatSpecLabel } from '@/lib/specs/categorySpecs'
 import { getActiveDealPricing } from '@/lib/promotions/dealPricing'
+import { computeSellerReputation } from '@/lib/reputation/engine'
+import { formatGeneralOperatingArea } from '@/lib/reputation/storefrontConstants'
+import { SellerReputationBar } from '@/components/reputation/SellerReputationBar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -158,6 +161,12 @@ export default async function ProductDetailPage({
     sellerProfile?.business_name || sellerProfile?.full_name || 'Abuja Store'
   const isVerifiedSeller = sellerProfile?.tech_trust_status === 'verified'
   const district = sellerProfile?.district || product.location || 'Abuja'
+  const sellerRep = product.seller_id
+    ? await computeSellerReputation(product.seller_id).catch(() => null)
+    : null
+  const generalOperatingArea = formatGeneralOperatingArea(
+    sellerRep?.storefrontExtended.generalArea || district
+  )
 
   const specEntries = Object.entries(product.specs || {}).filter(
     ([key, val]) =>
@@ -382,7 +391,7 @@ export default async function ProductDetailPage({
                       </div>
                       <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
                         <MapPin className="w-3 h-3 shrink-0" />
-                        <span className="truncate">{district}, Abuja</span>
+                        <span className="truncate">{generalOperatingArea}</span>
                       </p>
                     </div>
                   </div>
@@ -398,6 +407,19 @@ export default async function ProductDetailPage({
                     </Button>
                   </Link>
                 </div>
+
+                {sellerRep && (
+                  <SellerReputationBar
+                    score={sellerRep.score}
+                    tier={sellerRep.tier}
+                    tierLabel={sellerRep.tierDef.fullLabel}
+                    completedOrders={sellerRep.completedOrders}
+                    hasSufficientHistory={sellerRep.hasSufficientHistory}
+                    averageRating={sellerRep.averageRating}
+                    verifiedReviewCount={sellerRep.verifiedReviewCount}
+                    compact
+                  />
+                )}
 
                 {(isVerifiedSeller || hasOwnershipProof) && (
                   <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800">

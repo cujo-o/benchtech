@@ -223,8 +223,10 @@ export default async function OrderDetailsPage({
     : 0
   const isProtectionActive =
     isDelivered &&
-    order.payout_status !== 'paid' &&
-    (!protectionEndsDate || protectionEndsDate.getTime() > nowMs)
+    !isCancelled &&
+    !isRefunded &&
+    (!protectionEndsDate || protectionEndsDate.getTime() > nowMs) &&
+    (order.payout_status !== 'paid' || Boolean(order.early_payout_claimed))
 
   async function handleBuyerConfirmDelivery(): Promise<void> {
     'use server'

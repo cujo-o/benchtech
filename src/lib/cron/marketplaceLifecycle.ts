@@ -34,7 +34,7 @@ export async function runMarketplaceLifecycleMaintenance(): Promise<LifecycleMai
   const { data: maturedCandidates } = await adminDb
     .from('orders')
     .select(
-      'id, order_number, seller_id, seller_payout, payout_status, dispute_status, protection_ends_at'
+      'id, order_number, seller_id, seller_payout, payout_status, dispute_status, protection_ends_at, early_payout_claimed, early_payout_percentage'
     )
     .eq('delivery_status', 'verified')
     .in('payout_status', ['on_hold', 'eligible'])
@@ -81,12 +81,19 @@ export async function runMarketplaceLifecycleMaintenance(): Promise<LifecycleMai
         })
         .eq('id', order.id)
         .in('payout_status', ['on_hold', 'eligible'])
-        .select('id, order_number, seller_id, seller_payout')
+        .select(
+          'id, order_number, seller_id, seller_payout, early_payout_claimed, early_payout_percentage'
+        )
         .maybeSingle()
 
       if (!claimed) continue
 
-      const payoutAmount = Math.max(0, Number(claimed.seller_payout || 0))
+      const fullPayout = Math.max(0, Number(claimed.seller_payout || 0))
+      const alreadyReleasedPct = claimed.early_payout_claimed
+        ? Math.min(100, Math.max(0, Number(claimed.early_payout_percentage || 0)))
+        : 0
+      const alreadyReleasedAmount = Math.round((fullPayout * alreadyReleasedPct) / 100)
+      const payoutAmount = Math.max(0, fullPayout - alreadyReleasedAmount)
       if (payoutAmount > 0 && claimed.seller_id) {
         const { data: sellerProf } = await adminDb
           .from('profiles')

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getAdminDb } from '@/lib/supabase/admin'
+import { sendOrderStatusNotificationEmail } from '@/lib/notifications/orderEmail'
 
 function isValidEvidenceUrl(raw: unknown): raw is string {
   if (typeof raw !== 'string' || !raw.trim()) return false
@@ -52,7 +53,7 @@ export async function POST(request: Request) {
     const { data: order, error: orderError } = await adminClient
       .from('orders')
       .select(
-        'id, order_number, buyer_id, seller_id, protection_ends_at, payout_status, dispute_status, delivery_status, order_status'
+        'id, order_number, buyer_id, seller_id, protection_ends_at, payout_status, dispute_status, delivery_status, order_status, early_payout_claimed, early_payout_percentage'
       )
       .eq('id', orderId)
       .single()
@@ -71,26 +72,40 @@ export async function POST(request: Request) {
       )
     }
 
-    if (order.payout_status === 'paid' || order.order_status === 'refunded') {
+    if (order.order_status === 'refunded' || order.order_status === 'cancelled') {
       return NextResponse.json(
         {
           success: false,
           error:
-            'This order has already been settled or refunded. Open a Support Ticket if you need further review.',
+            'This order has already been cancelled or refunded. Open a Support Ticket if you need further review.',
         },
         { status: 400 }
       )
     }
 
-    if (
-      order.protection_ends_at &&
-      new Date(order.protection_ends_at) < new Date()
-    ) {
+    const protectionActive = Boolean(
+      !order.protection_ends_at || new Date(order.protection_ends_at) >= new Date()
+    )
+
+    // Section 1.4: Early T2/T3 payout MUST NOT remove a buyer's 72-hour right to open a dispute.
+    // Only block if protection expired OR non-early payout already completed.
+    if (order.payout_status === 'paid' && !(order.early_payout_claimed && protectionActive)) {
       return NextResponse.json(
         {
           success: false,
           error:
-            'The buyer protection window for this order has expired. Open a Support Ticket for manual assistance.',
+            'This order has completed its 72-hour Buyer Protection window and settled. For post-inspection warranty faults, open a Warranty Support Ticket.',
+        },
+        { status: 400 }
+      )
+    }
+
+    if (!protectionActive) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            'The 72-hour Buyer Protection window for this order has expired. For warranty issues, open a Warranty Support Claim.',
         },
         { status: 400 }
       )
@@ -174,12 +189,16 @@ export async function POST(request: Request) {
       )
     }
 
-    // Freeze seller product payout while keeping completed delivery-partner earnings decoupled (Spec §21 & Final Rule)
+    const wasEarlyPaidFull =
+      order.payout_status === 'paid' && Boolean(order.early_payout_claimed)
+
+    // Freeze any unpaid seller funds on this order ONLY (unrelated orders settle normally).
+    // If T3 early payout already occurred, keep payout_status='paid' and flag for post-payout recovery if upheld.
     await adminClient
       .from('orders')
       .update({
         dispute_status: 'opened',
-        payout_status: 'on_hold',
+        ...(wasEarlyPaidFull ? {} : { payout_status: 'on_hold' }),
         updated_at: new Date().toISOString(),
       })
       .eq('id', order.id)
@@ -189,16 +208,57 @@ export async function POST(request: Request) {
       action: 'DISPUTE_OPENED',
       target_type: 'order',
       target_id: order.id,
-      result: 'on_hold',
+      result: wasEarlyPaidFull ? 'recovery_review' : 'on_hold',
       metadata: {
         dispute_id: dispute.id,
         case_number: caseNumber,
         reason,
         requested_remedy: requestedRemedy,
         evidence_count: urlsToAttach.length,
-        payout_action: 'PAYOUT_ON_HOLD',
+        payout_action: wasEarlyPaidFull ? 'EARLY_PAYOUT_RECOVERY_ELIGIBLE' : 'PAYOUT_ON_HOLD',
+        early_payout_claimed: Boolean(order.early_payout_claimed),
+        early_payout_percentage: Number(order.early_payout_percentage || 0),
       },
     })
+
+    const orderRef = order.order_number || `SB-${order.id.slice(0, 8).toUpperCase()}`
+    await Promise.all([
+      order.seller_id
+        ? sendOrderStatusNotificationEmail({
+            recipientUserId: order.seller_id,
+            orderId: order.id,
+            orderNumber: orderRef,
+            event: 'dispute_opened_seller',
+            subject: `Action Required: Buyer Complaint ${caseNumber} on Order ${orderRef}`,
+            headline: `New Buyer Complaint (${caseNumber})`,
+            summary:
+              'A buyer opened a complaint during the 72-hour Buyer Protection window. You have 48 hours to review the evidence and submit your response. Unconfirmed complaints do not automatically reduce your seller reputation.',
+            ctaPath: `/disputes/${dispute.id}`,
+            ctaLabel: 'Review & Respond to Case',
+            details: [
+              { label: 'Case Number', value: caseNumber },
+              { label: 'Category', value: reason.replace(/_/g, ' ') },
+              { label: 'Response Deadline', value: responseDeadline.toLocaleString('en-NG') },
+            ],
+          })
+        : Promise.resolve(),
+      sendOrderStatusNotificationEmail({
+        recipientUserId: user.id,
+        orderId: order.id,
+        orderNumber: orderRef,
+        event: 'dispute_opened_buyer',
+        subject: `Complaint Received (${caseNumber}) for Order ${orderRef}`,
+        headline: `Your Buyer Protection Case ${caseNumber} Is Open`,
+        summary:
+          'We have logged your complaint and notified the seller to respond within 48 hours. Your complaint stays active until BenchTech completes its evidence review and issues a decision—even if the 72-hour window expires while under review.',
+        ctaPath: `/disputes/${dispute.id}`,
+        ctaLabel: 'Track Case Status',
+        details: [
+          { label: 'Case Number', value: caseNumber },
+          { label: 'Requested Remedy', value: requestedRemedy.replace(/_/g, ' ') },
+        ],
+      }),
+    ])
 
     return NextResponse.json({
       success: true,

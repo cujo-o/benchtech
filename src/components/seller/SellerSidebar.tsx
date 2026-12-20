@@ -203,6 +203,11 @@ export function SellerSidebar({ profile }: SellerSidebarProps) {
           unread: unreadCount,
         },
         { label: 'Customer Reviews', href: '/seller/reviews', icon: Star },
+        {
+          label: 'Reputation & Tier',
+          href: '/seller/reputation',
+          icon: ShieldCheck,
+        },
         { label: 'Wallet & Payouts', href: '/seller/wallet', icon: Wallet },
         {
           label: 'Payout Schedule',

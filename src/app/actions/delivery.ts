@@ -9,6 +9,7 @@ import {
 } from '@/lib/supabase/admin'
 import { getPlatformPolicyConfig } from '@/lib/platformSettings'
 import { sendOrderStatusNotificationEmail } from '@/lib/notifications/orderEmail'
+import { computeSellerReputation } from '@/lib/reputation/engine'
 
 async function getAuthedContext() {
   const supabase = await createClient()
@@ -595,12 +596,26 @@ export async function verifyDeliveryHandoverAction(formData: FormData): Promise<
         ? Math.round((deliveryFee * policy.deliveryPartnerSplitPercent) / 100)
         : 0)
 
+    // Official T1 / T2 / T3 Seller Settlement Tier Evaluation (NO T0, NO rolling reserves)
+    const sellerRep = order.seller_id
+      ? await computeSellerReputation(order.seller_id).catch(() => null)
+      : null
+    const sellerTier = sellerRep?.tier || 'T1'
+    const immediatePct = sellerRep?.tierDef.immediatePercent ?? 0 // T1: 0%, T2: 50%, T3: 100%
+    const totalSellerPayout = Math.max(0, Number(order.seller_payout || 0))
+    const immediateReleaseAmount = Math.round((totalSellerPayout * immediatePct) / 100)
+    const heldRemainingAmount = Math.max(0, totalSellerPayout - immediateReleaseAmount)
+    const nextPayoutStatus = immediatePct >= 100 ? 'paid' : 'on_hold'
+
     await adminDb
       .from('orders')
       .update({
         delivery_status: 'verified',
         order_status: 'delivered',
-        payout_status: 'on_hold', // Seller payout stays in Buyer Protection hold
+        payout_status: nextPayoutStatus,
+        early_payout_eligible: immediatePct > 0,
+        early_payout_claimed: immediatePct > 0,
+        early_payout_percentage: immediatePct,
         delivered_at: now.toISOString(),
         delivery_verified_at: now.toISOString(),
         protection_days: protectionDays,
@@ -612,8 +627,28 @@ export async function verifyDeliveryHandoverAction(formData: FormData): Promise<
       })
       .eq('id', orderId)
 
+    // Credit immediate T2 (50%) or T3 (100%) seller release & refresh cached trust_score
+    if (order.seller_id) {
+      const { data: sellerProf } = await adminDb
+        .from('profiles')
+        .select('available_payout')
+        .eq('id', order.seller_id)
+        .maybeSingle()
 
-    // Standardized Spec §26 event sequence + Delivery Partner Payable Earning
+      const profUpdates: Record<string, unknown> = {
+        updated_at: now.toISOString(),
+      }
+      if (sellerRep) {
+        profUpdates.trust_score = sellerRep.score
+      }
+      if (immediateReleaseAmount > 0) {
+        profUpdates.available_payout =
+          Number(sellerProf?.available_payout || 0) + immediateReleaseAmount
+      }
+      await adminDb.from('profiles').update(profUpdates).eq('id', order.seller_id)
+    }
+
+    // Standardized Spec §26 event sequence + Delivery Partner Payable Earning + T2/T3 settlement audit
     await adminDb.from('audit_events').insert([
       {
         actor_id: user.id,
@@ -647,6 +682,10 @@ export async function verifyDeliveryHandoverAction(formData: FormData): Promise<
           recipient_signature: recipientSignature || null,
           protection_days: protectionDays,
           protection_ends_at: protectionEnds,
+          seller_tier: sellerTier,
+          immediate_release_percent: immediatePct,
+          immediate_release_amount: immediateReleaseAmount,
+          held_remaining_amount: heldRemainingAmount,
         },
       },
       {
@@ -660,6 +699,28 @@ export async function verifyDeliveryHandoverAction(formData: FormData): Promise<
           protection_ends_at: protectionEnds,
         },
       },
+      ...(immediateReleaseAmount > 0 && order.seller_id
+        ? [
+            {
+              actor_id: order.seller_id,
+              action:
+                immediatePct >= 100
+                  ? 'tier_immediate_payout_released'
+                  : 'tier_partial_payout_released',
+              target_type: 'order',
+              target_id: orderId,
+              result: immediatePct >= 100 ? 'paid' : 'partial_50_paid',
+              metadata: {
+                order_number: order.order_number,
+                seller_tier: sellerTier,
+                immediate_percent: immediatePct,
+                immediate_amount: immediateReleaseAmount,
+                held_remaining_amount: heldRemainingAmount,
+                released_at: now.toISOString(),
+              },
+            },
+          ]
+        : []),
       ...(partnerEarning > 0
         ? [
             {
@@ -724,17 +785,25 @@ export async function verifyDeliveryHandoverAction(formData: FormData): Promise<
             orderId,
             orderNumber: orderRef,
             event: 'delivery_verified_seller',
-            subject: `Handover Verified for Order ${orderRef} — Payout Hold Started`,
+            subject:
+              immediatePct >= 100
+                ? `Handover Verified (${sellerTier}) — ₦${immediateReleaseAmount.toLocaleString()} Released`
+                : immediatePct === 50
+                ? `Handover Verified (${sellerTier}) — 50% Released, 50% in ${protectionHours}h Hold`
+                : `Handover Verified (${sellerTier}) — ${protectionHours}h Buyer Protection Hold Started`,
             headline: 'Buyer Handover Confirmed',
-            summary: `The buyer has verified delivery of order ${orderRef}. Your payout is now in the ${protectionHours}-hour Buyer Protection Hold and becomes available automatically once the inspection window closes without a dispute.`,
+            summary:
+              immediatePct >= 100
+                ? `The buyer verified delivery of order ${orderRef}. As a ${sellerRep?.tierDef.fullLabel || 'T3 – Trusted Seller'}, 100% (₦${immediateReleaseAmount.toLocaleString()}) has been credited to your Seller Wallet. Note: the buyer's ${protectionHours}-hour Buyer Protection period remains active.`
+                : immediatePct === 50
+                ? `The buyer verified delivery of order ${orderRef}. As a ${sellerRep?.tierDef.fullLabel || 'T2 – Established Seller'}, 50% (₦${immediateReleaseAmount.toLocaleString()}) is immediately available in your Seller Wallet and the remaining 50% (₦${heldRemainingAmount.toLocaleString()}) releases after the ${protectionHours}-hour Buyer Protection window.`
+                : `The buyer verified delivery of order ${orderRef}. Under ${sellerRep?.tierDef.fullLabel || 'T1 – Developing Seller'} settlement, 100% of net proceeds remain in the ${protectionHours}-hour Buyer Protection Hold and release automatically once the window closes without a dispute.`,
             ctaPath: '/seller/payouts',
             ctaLabel: 'Track Payout Schedule',
             details: [
-              { label: 'Protection Hold', value: `${protectionHours} hours` },
-              {
-                label: 'Estimated Release',
-                value: new Date(protectionEnds).toLocaleString('en-NG'),
-              },
+              { label: 'Seller Tier', value: sellerRep?.tierDef.fullLabel || 'T1 – Developing Seller' },
+              { label: 'Released Now', value: `₦${immediateReleaseAmount.toLocaleString()} (${immediatePct}%)` },
+              { label: 'In 72h Hold', value: `₦${heldRemainingAmount.toLocaleString()} (${100 - immediatePct}%)` },
             ],
           })
         : Promise.resolve(),
