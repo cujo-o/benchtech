@@ -1,6 +1,10 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
+import {
+  createClient,
+  getRequestUser,
+  getRequestProfile,
+} from '@/lib/supabase/server'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Wallet, Calendar } from 'lucide-react'
@@ -8,26 +12,24 @@ import { computeSellerReputation } from '@/lib/reputation/engine'
 import {
   PayoutDetailModal,
   PayoutStatementCsvButton,
-  getPayoutStatusMeta,
 } from './PayoutDetailModal'
+import { getPayoutStatusMeta } from './payoutStatusMeta'
 
 export const dynamic = 'force-dynamic'
 
 export default async function SellerPayoutSchedulePage() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const [user, supabase] = await Promise.all([getRequestUser(), createClient()])
 
   if (!user) redirect('/login?next=/seller/payouts')
 
-  const [{ data: profile }, { data: orders }, sellerRep] = await Promise.all([
-    supabase.from('profiles').select('*').eq('id', user.id).single(),
+  const [profile, { data: orders }, sellerRep] = await Promise.all([
+    getRequestProfile(),
     supabase
       .from('orders')
       .select('*')
       .eq('seller_id', user.id)
-      .order('created_at', { ascending: false }),
+      .order('created_at', { ascending: false })
+      .limit(200),
     computeSellerReputation(user.id),
   ])
 
