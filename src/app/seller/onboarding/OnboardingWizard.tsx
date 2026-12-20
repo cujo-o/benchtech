@@ -11,6 +11,8 @@ import {
   verifySellerBankAction,
   saveOnboardingDraftAction,
   submitSellerOnboardingAction,
+  completeMissingVerificationItemsAction,
+  upgradeToOrganizationAction,
 } from './actions'
 import {
   User,
@@ -152,19 +154,60 @@ export function OnboardingWizard({
 
   // Bank
   const [bankCode, setBankCode] = useState<string>(
-    verification?.bank_code || savedDraft.bankCode || '044'
+    verification?.bank_code || savedDraft.bankCode || profile?.bank_code || '044'
   )
   const [accountNumber, setAccountNumber] = useState<string>(
     verification?.account_number || savedDraft.accountNumber || profile?.account_number || ''
   )
   const [accountHolderName, setAccountHolderName] = useState<string>(
-    verification?.account_holder_name || savedDraft.accountHolderName || ''
+    verification?.account_holder_name || savedDraft.accountHolderName || profile?.account_name || ''
   )
   const [bankVerified, setBankVerified] = useState<boolean>(
-    verification?.bank_name_matched || savedDraft.bankVerified || false
+    Boolean(verification?.bank_name_matched || savedDraft.bankVerified || profile?.bank_verified)
   )
   const [bankVerifying, setBankVerifying] = useState<boolean>(false)
   const [confirmedDeclaration, setConfirmedDeclaration] = useState<boolean>(false)
+  const [successMsg, setSuccessMsg] = useState<string | null>(null)
+  const [showOrgUpgrade, setShowOrgUpgrade] = useState<boolean>(false)
+  const [showFullWizard, setShowFullWizard] = useState<boolean>(false)
+  const [updateCorporateBank, setUpdateCorporateBank] = useState<boolean>(false)
+  const [orgUpgrading, setOrgUpgrading] = useState<boolean>(false)
+  const [savingMissing, setSavingMissing] = useState<boolean>(false)
+
+  // Live per-section completeness inspection (so users ONLY see what's actually missing!)
+  const effectiveSellerType: SellerType =
+    sellerType || (cacNumber.trim() || profile?.cac_number ? 'business' : 'individual')
+
+  const hasPersonalDone = Boolean(fullName.trim() && phone.trim() && email.trim())
+  const hasIdentityDone = Boolean(
+    (idNumber.trim() || verification?.id_number_masked) && idFrontUrl && selfieUrl
+  )
+  const hasAddressDone = Boolean(streetAddress.trim() && city.trim())
+  const hasBankDone = Boolean(
+    (bankVerified || profile?.bank_verified || verification?.bank_name_matched) &&
+      accountNumber.replace(/\D/g, '').length === 10
+  )
+  const hasOrgDone = Boolean(
+    businessName.trim() && cacNumber.trim() && cacCertUrl
+  )
+
+  const checklistItems: Array<{
+    key: 'personal' | 'identity' | 'address' | 'bank' | 'organization'
+    label: string
+    done: boolean
+  }> = [
+    { key: 'personal', label: 'Personal & Contact Details', done: hasPersonalDone },
+    { key: 'identity', label: 'Government ID & Selfie', done: hasIdentityDone },
+    { key: 'address', label: 'Operating Address', done: hasAddressDone },
+    { key: 'bank', label: 'Payout Bank Account', done: hasBankDone },
+    ...(effectiveSellerType === 'business'
+      ? [{ key: 'organization' as const, label: 'Organization & CAC Details', done: hasOrgDone }]
+      : []),
+  ]
+
+  const missingItems = checklistItems.filter((item) => !item.done)
+  const completedItems = checklistItems.filter((item) => item.done)
+  const missingKeys = new Set(missingItems.map((i) => i.key))
 
   const handleFileUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
@@ -232,13 +275,16 @@ export function OnboardingWizard({
 
   const handleVerifyBank = async () => {
     setErrorMsg(null)
-    const expectedName = sellerType === 'business' ? businessName : fullName
+    const isBusinessContext = showOrgUpgrade || effectiveSellerType === 'business'
+    const expectedName = isBusinessContext
+      ? businessName || fullName
+      : fullName
 
     if (!expectedName) {
       setErrorMsg(
-        sellerType === 'business'
-          ? 'Please enter your registered Business Name in Step 1 first.'
-          : 'Please enter your Full Name in Step 1 first.'
+        isBusinessContext
+          ? 'Please enter your registered Organization / Business Name first.'
+          : 'Please enter your Full Legal Name first.'
       )
       return
     }
@@ -351,58 +397,863 @@ export function OnboardingWizard({
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
+  const handleSaveMissingItems = async () => {
+    setErrorMsg(null)
+    setSuccessMsg(null)
+
+    if (missingKeys.has('personal') && (!fullName.trim() || !phone.trim())) {
+      setErrorMsg('Please enter your full name and phone number.')
+      return
+    }
+    if (
+      missingKeys.has('identity') &&
+      (!(idNumber.trim() || verification?.id_number_masked) || !idFrontUrl || !selfieUrl)
+    ) {
+      setErrorMsg('Please provide your ID number, front ID photo, and live selfie.')
+      return
+    }
+    if (missingKeys.has('address') && (!streetAddress.trim() || !city.trim())) {
+      setErrorMsg('Please enter your street address and city.')
+      return
+    }
+    if (missingKeys.has('bank') && !bankVerified) {
+      setErrorMsg('Please click "Verify" to verify your 10-digit bank account first.')
+      return
+    }
+    if (
+      missingKeys.has('organization') &&
+      (!businessName.trim() || !cacNumber.trim() || !cacCertUrl)
+    ) {
+      setErrorMsg('Please provide your organization name, CAC number, and CAC certificate.')
+      return
+    }
+
+    setSavingMissing(true)
+    const bankName =
+      NIGERIAN_BANKS.find((b) => b.code === bankCode)?.name ||
+      profile?.bank_name ||
+      'Access Bank'
+
+    const res = await completeMissingVerificationItemsAction({
+      sellerType: effectiveSellerType,
+      fullName,
+      dob,
+      phone,
+      email,
+      repRole,
+      idType,
+      idNumber,
+      idFrontUrl,
+      idBackUrl,
+      selfieUrl,
+      businessName,
+      cacNumber,
+      tinNumber,
+      businessPhone,
+      businessEmail,
+      cacCertUrl,
+      tinCertUrl,
+      streetAddress,
+      city,
+      state: stateName,
+      postalCode,
+      addressProofType,
+      addressProofUrl,
+      bankName,
+      bankCode,
+      accountNumber,
+      accountHolderName,
+      bankVerified,
+    })
+    setSavingMissing(false)
+
+    if (!res.ok) {
+      setErrorMsg(res.error || 'Could not save verification items.')
+      return
+    }
+
+    if (res.status === 'verified') {
+      setViewState('verified')
+      setSuccessMsg('Your verification details have been saved and your profile is up to date.')
+    } else if (res.status === 'under_review') {
+      setViewState('under_review')
+    } else {
+      setSuccessMsg('Progress saved! Complete any remaining item below to finish verification.')
+    }
+    router.refresh()
+  }
+
+  const handleUpgradeToOrganization = async () => {
+    setErrorMsg(null)
+    setSuccessMsg(null)
+
+    if (!businessName.trim()) {
+      setErrorMsg('Please enter your registered organization or company name.')
+      return
+    }
+    if (!cacNumber.trim()) {
+      setErrorMsg('Please enter your CAC registration number (e.g. RC 1234567).')
+      return
+    }
+    if (!cacCertUrl) {
+      setErrorMsg('Please upload your CAC Registration Certificate.')
+      return
+    }
+    if (updateCorporateBank && !bankVerified) {
+      setErrorMsg('Please verify your corporate bank account before submitting.')
+      return
+    }
+
+    setOrgUpgrading(true)
+    const bankName =
+      NIGERIAN_BANKS.find((b) => b.code === bankCode)?.name ||
+      profile?.bank_name ||
+      'Access Bank'
+
+    const res = await upgradeToOrganizationAction({
+      businessName,
+      cacNumber,
+      tinNumber,
+      repRole,
+      businessPhone: businessPhone || phone,
+      businessEmail: businessEmail || email,
+      cacCertUrl,
+      tinCertUrl,
+      ...(updateCorporateBank
+        ? {
+            bankName,
+            bankCode,
+            accountNumber,
+            accountHolderName,
+            bankVerified,
+          }
+        : {}),
+    })
+    setOrgUpgrading(false)
+
+    if (!res.ok) {
+      setErrorMsg(res.error || 'Could not switch account to Organization.')
+      return
+    }
+
+    setSellerType('business')
+    setShowOrgUpgrade(false)
+    setUpdateCorporateBank(false)
+    setSuccessMsg(
+      `Account upgraded to Registered Organization (${res.businessName} • ${res.cacNumber}).`
+    )
+    router.refresh()
+  }
+
+  /** Renders ONLY the missing verification sections so sellers never re-enter completed details */
+  const renderMissingSectionsFields = () => (
+    <div className="space-y-4">
+      {missingKeys.has('personal') && (
+        <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 space-y-3">
+          <div className="flex items-center gap-2">
+            <User className="w-4 h-4 text-blue-600" />
+            <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider">
+              Personal &amp; Contact Details
+            </h3>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                Full Legal Name
+              </label>
+              <input
+                type="text"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Your full name"
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                Phone Number
+              </label>
+              <input
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="080 1234 5678"
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                Date of Birth (Optional)
+              </label>
+              <input
+                type="date"
+                value={dob}
+                onChange={(e) => setDob(e.target.value)}
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                Email Address
+              </label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {missingKeys.has('identity') && (
+        <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 space-y-3">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-blue-600" />
+            <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider">
+              Government ID &amp; Selfie
+            </h3>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                ID Type
+              </label>
+              <select
+                value={idType}
+                onChange={(e) => setIdType(e.target.value)}
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium"
+              >
+                <option value="NIN (National Identification Number)">NIN (National ID)</option>
+                <option value="International Passport">International Passport</option>
+                <option value="Driver's License">Driver&apos;s License</option>
+                <option value="Voter's Card (PVC)">Voter&apos;s Card (PVC)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                ID Number
+              </label>
+              <input
+                type="text"
+                value={idNumber}
+                onChange={(e) => setIdNumber(e.target.value)}
+                placeholder={verification?.id_number_masked || 'Enter 11-digit NIN or ID number'}
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="flex items-center justify-between gap-2 p-3 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer hover:border-blue-500 transition">
+              <div className="flex items-center gap-2 min-w-0">
+                <Upload className="w-4 h-4 text-blue-600 shrink-0" />
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">
+                  {uploadingField === 'id_front'
+                    ? 'Uploading ID...'
+                    : idFrontUrl
+                    ? 'ID Front Uploaded ✓'
+                    : 'Upload ID Front'}
+                </span>
+              </div>
+              <input
+                type="file"
+                accept="image/*,application/pdf"
+                className="hidden"
+                onChange={(e) => handleFileUpload(e, 'id_front', setIdFrontUrl)}
+              />
+            </label>
+
+            <label className="flex items-center justify-between gap-2 p-3 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer hover:border-blue-500 transition">
+              <div className="flex items-center gap-2 min-w-0">
+                <Camera className="w-4 h-4 text-blue-600 shrink-0" />
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">
+                  {uploadingField === 'selfie'
+                    ? 'Uploading Selfie...'
+                    : selfieUrl
+                    ? 'Selfie Uploaded ✓'
+                    : 'Upload Clear Selfie'}
+                </span>
+              </div>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => handleFileUpload(e, 'selfie', setSelfieUrl)}
+              />
+            </label>
+          </div>
+        </div>
+      )}
+
+      {missingKeys.has('address') && (
+        <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 space-y-3">
+          <div className="flex items-center gap-2">
+            <MapPin className="w-4 h-4 text-blue-600" />
+            <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider">
+              Operating / Residential Address
+            </h3>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                Street Address (Private — only general area is shown publicly)
+              </label>
+              <input
+                type="text"
+                value={streetAddress}
+                onChange={(e) => setStreetAddress(e.target.value)}
+                placeholder="e.g. Suite 14, Banex Plaza, Aminu Kano Crescent"
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                City / District
+              </label>
+              <input
+                type="text"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                placeholder="e.g. Wuse 2, Abuja"
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                State
+              </label>
+              <input
+                type="text"
+                value={stateName}
+                onChange={(e) => setStateName(e.target.value)}
+                placeholder="FCT - Abuja"
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {missingKeys.has('bank') && (
+        <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 space-y-3">
+          <div className="flex items-center gap-2">
+            <Landmark className="w-4 h-4 text-blue-600" />
+            <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider">
+              Payout Bank Account
+            </h3>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                Bank
+              </label>
+              <select
+                value={bankCode}
+                onChange={(e) => {
+                  setBankCode(e.target.value)
+                  setBankVerified(false)
+                }}
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium"
+              >
+                {NIGERIAN_BANKS.map((b) => (
+                  <option key={b.code} value={b.code}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                10-Digit Account Number
+              </label>
+              <input
+                type="text"
+                maxLength={10}
+                value={accountNumber}
+                onChange={(e) => {
+                  setAccountNumber(e.target.value.replace(/\D/g, '').slice(0, 10))
+                  setBankVerified(false)
+                }}
+                placeholder="0123456789"
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono font-medium"
+              />
+            </div>
+            <Button
+              type="button"
+              onClick={handleVerifyBank}
+              disabled={bankVerifying}
+              className="h-9 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+            >
+              {bankVerifying ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : bankVerified ? (
+                'Verified ✓'
+              ) : (
+                'Verify Account'
+              )}
+            </Button>
+          </div>
+          {bankVerified && accountHolderName && (
+            <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+              Account Holder Matched: {accountHolderName}
+            </p>
+          )}
+        </div>
+      )}
+
+      {missingKeys.has('organization') && (
+        <div className="p-4 rounded-2xl bg-purple-50/40 dark:bg-purple-950/20 border border-purple-200/80 dark:border-purple-900/60 space-y-3">
+          <div className="flex items-center gap-2">
+            <Building2 className="w-4 h-4 text-purple-600" />
+            <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider">
+              Organization &amp; CAC Registration
+            </h3>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                Registered Organization Name
+              </label>
+              <input
+                type="text"
+                value={businessName}
+                onChange={(e) => setBusinessName(e.target.value)}
+                placeholder="e.g. BenchTech Electronics Ltd"
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                CAC Registration Number
+              </label>
+              <input
+                type="text"
+                value={cacNumber}
+                onChange={(e) => setCacNumber(e.target.value)}
+                placeholder="e.g. RC 1234567 or BN 1234567"
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                TIN (Optional)
+              </label>
+              <input
+                type="text"
+                value={tinNumber}
+                onChange={(e) => setTinNumber(e.target.value)}
+                placeholder="e.g. 12345678-0001"
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium"
+              />
+            </div>
+            <label className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-dashed border-purple-300 dark:border-purple-800 bg-white dark:bg-slate-900 cursor-pointer hover:border-purple-500 transition self-end">
+              <div className="flex items-center gap-2 min-w-0">
+                <FileText className="w-4 h-4 text-purple-600 shrink-0" />
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">
+                  {uploadingField === 'cac_cert'
+                    ? 'Uploading CAC...'
+                    : cacCertUrl
+                    ? 'CAC Certificate Uploaded ✓'
+                    : 'Upload CAC Certificate'}
+                </span>
+              </div>
+              <input
+                type="file"
+                accept="image/*,application/pdf"
+                className="hidden"
+                onChange={(e) => handleFileUpload(e, 'cac_cert', setCacCertUrl)}
+              />
+            </label>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+
   /* =========================================================================
      SCREEN 8 & 9: POST-SUBMISSION STATUS VIEWS (One-Time Verification Rule)
      ========================================================================= */
   if (viewState === 'verified') {
     return (
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xs space-y-6">
-        <div className="flex items-start gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
-            <CheckCircle2 className="w-6 h-6" />
+      <div className="space-y-5">
+        {errorMsg && (
+          <div className="p-3.5 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs font-semibold text-red-700 dark:text-red-300 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-red-600" />
+            <span>{errorMsg}</span>
           </div>
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-black text-slate-900 dark:text-white">Verified Seller</h1>
-              <Badge className="bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-bold">
-                Approved
-              </Badge>
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Your one-time seller verification is complete. You can list products at any time without repeating this onboarding process.
-            </p>
+        )}
+        {successMsg && (
+          <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+            <span>{successMsg}</span>
           </div>
-        </div>
+        )}
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
-          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-800 text-xs flex items-center gap-2 font-bold">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" /> Identity Verified
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-7 shadow-xs space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-emerald-50 dark:bg-emerald-950 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
+                <CheckCircle2 className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">
+                    Verified Seller
+                  </h1>
+                  <Badge className="bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-bold">
+                    Approved
+                  </Badge>
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] font-bold border-slate-200 dark:border-slate-700"
+                  >
+                    {effectiveSellerType === 'business'
+                      ? 'Registered Organization'
+                      : 'Individual Seller'}
+                  </Badge>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {missingItems.length === 0
+                    ? 'Your seller verification profile is 100% complete. You can list products and receive payouts anytime.'
+                    : `Your store is verified. Complete the ${missingItems.length} remaining item${
+                        missingItems.length === 1 ? '' : 's'
+                      } below to make your compliance file 100% complete.`}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Link href="/seller/dashboard">
+                <Button className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl h-9 px-4 cursor-pointer">
+                  Seller Dashboard
+                </Button>
+              </Link>
+              <Link href="/seller/listings/new">
+                <Button
+                  variant="outline"
+                  className="text-xs font-bold rounded-xl h-9 px-4 border-slate-200 dark:border-slate-700 cursor-pointer"
+                >
+                  New Listing
+                </Button>
+              </Link>
+            </div>
           </div>
-          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-800 text-xs flex items-center gap-2 font-bold">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" /> Address Verified
+
+          {/* Real Live Verification Checklist */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
+            {checklistItems.map((item) => (
+              <div
+                key={item.key}
+                className={`p-3 rounded-2xl border text-xs flex items-center justify-between gap-2 font-bold ${
+                  item.done
+                    ? 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200/70 dark:border-emerald-900/50 text-slate-900 dark:text-white'
+                    : 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-200 dark:border-amber-900/60 text-amber-900 dark:text-amber-200'
+                }`}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  {item.done ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                  )}
+                  <span className="truncate">{item.label}</span>
+                </span>
+                <span
+                  className={`text-[10px] shrink-0 ${
+                    item.done
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-amber-600 dark:text-amber-400'
+                  }`}
+                >
+                  {item.done ? 'Done' : 'Needed'}
+                </span>
+              </div>
+            ))}
           </div>
-          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-800 text-xs flex items-center gap-2 font-bold">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" /> Bank Verified
-          </div>
-          {sellerType === 'business' && (
-            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-800 text-xs flex items-center gap-2 font-bold">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" /> Business Verified
+
+          {/* Focused Missing Items Form (ONLY shows what is actually missing!) */}
+          {missingItems.length > 0 && (
+            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-4">
+              <div>
+                <h2 className="text-sm font-black text-slate-900 dark:text-white">
+                  Complete Remaining Verification Items ({missingItems.length})
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Only the missing fields are shown below. Your existing verified status stays active.
+                </p>
+              </div>
+
+              {renderMissingSectionsFields()}
+
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  onClick={handleSaveMissingItems}
+                  disabled={savingMissing || Boolean(uploadingField)}
+                  className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl h-10 px-5 gap-1.5 cursor-pointer"
+                >
+                  {savingMissing ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Save Remaining Items</span>
+                    </>
+                  )}
+                </Button>
+              </div>
             </div>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 pt-2">
-          <Link href="/seller">
-            <Button className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl h-10 px-5 cursor-pointer">
-              Go to Seller Dashboard
-            </Button>
-          </Link>
-          <Link href="/seller/listings/new">
-            <Button variant="outline" className="text-xs font-bold rounded-xl h-10 px-5 border-slate-200 dark:border-slate-700 cursor-pointer">
-              Create New Listing
-            </Button>
-          </Link>
-        </div>
+        {/* Switch to Organization / Registered Business Option */}
+        {effectiveSellerType !== 'business' && (
+          <div className="bg-white dark:bg-slate-900 border border-purple-200/80 dark:border-purple-900/60 rounded-3xl p-5 sm:p-6 shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-purple-600 text-white flex items-center justify-center shrink-0">
+                  <Building2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
+                    Switch to Organization / Registered Business
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Add your CAC details to upgrade from Individual Seller to a Registered Organization without losing your verified status or listings.
+                  </p>
+                </div>
+              </div>
+
+              <Button
+                type="button"
+                variant={showOrgUpgrade ? 'outline' : 'default'}
+                onClick={() => {
+                  setErrorMsg(null)
+                  setShowOrgUpgrade((prev) => !prev)
+                }}
+                className={
+                  showOrgUpgrade
+                    ? 'text-xs font-bold rounded-xl h-9 px-4 border-slate-200 dark:border-slate-700 cursor-pointer shrink-0'
+                    : 'bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-xl h-9 px-4 gap-1.5 cursor-pointer shrink-0'
+                }
+              >
+                <span>{showOrgUpgrade ? 'Cancel' : 'Switch to Organization'}</span>
+                {!showOrgUpgrade && <ArrowRight className="w-3.5 h-3.5" />}
+              </Button>
+            </div>
+
+            {showOrgUpgrade && (
+              <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      Registered Organization / Business Name *
+                    </label>
+                    <input
+                      type="text"
+                      value={businessName}
+                      onChange={(e) => setBusinessName(e.target.value)}
+                      placeholder="e.g. BenchTech Technologies Ltd"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      CAC Registration Number *
+                    </label>
+                    <input
+                      type="text"
+                      value={cacNumber}
+                      onChange={(e) => setCacNumber(e.target.value)}
+                      placeholder="e.g. RC 1234567 or BN 1234567"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      Tax Identification Number (TIN — Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={tinNumber}
+                      onChange={(e) => setTinNumber(e.target.value)}
+                      placeholder="e.g. 12345678-0001"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      Your Role in Organization
+                    </label>
+                    <input
+                      type="text"
+                      value={repRole}
+                      onChange={(e) => setRepRole(e.target.value)}
+                      placeholder="e.g. Director / Managing Partner"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      Organization Phone
+                    </label>
+                    <input
+                      type="tel"
+                      value={businessPhone}
+                      onChange={(e) => setBusinessPhone(e.target.value)}
+                      placeholder="080 9876 5432"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      Organization Email
+                    </label>
+                    <input
+                      type="email"
+                      value={businessEmail}
+                      onChange={(e) => setBusinessEmail(e.target.value)}
+                      placeholder="store@company.com"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="flex items-center justify-between gap-2 p-3 rounded-xl border border-dashed border-purple-300 dark:border-purple-800 bg-purple-50/40 dark:bg-purple-950/20 cursor-pointer hover:border-purple-500 transition">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText className="w-4 h-4 text-purple-600 shrink-0" />
+                      <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">
+                        {uploadingField === 'org_cac_cert'
+                          ? 'Uploading CAC Certificate...'
+                          : cacCertUrl
+                          ? 'CAC Certificate Uploaded ✓'
+                          : 'Upload CAC Certificate *'}
+                      </span>
+                    </div>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      className="hidden"
+                      onChange={(e) => handleFileUpload(e, 'org_cac_cert', setCacCertUrl)}
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between gap-2 p-3 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 cursor-pointer hover:border-purple-500 transition">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Upload className="w-4 h-4 text-slate-500 shrink-0" />
+                      <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">
+                        {uploadingField === 'org_tin_cert'
+                          ? 'Uploading TIN Document...'
+                          : tinCertUrl
+                          ? 'TIN Document Uploaded ✓'
+                          : 'Upload TIN Certificate (Optional)'}
+                      </span>
+                    </div>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      className="hidden"
+                      onChange={(e) => handleFileUpload(e, 'org_tin_cert', setTinCertUrl)}
+                    />
+                  </label>
+                </div>
+
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={updateCorporateBank}
+                    onChange={(e) => {
+                      setUpdateCorporateBank(e.target.checked)
+                      if (e.target.checked) setBankVerified(false)
+                    }}
+                    className="rounded border-slate-300"
+                  />
+                  <span>Also update payout bank to a corporate bank account</span>
+                </label>
+
+                {updateCorporateBank && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                        Corporate Bank
+                      </label>
+                      <select
+                        value={bankCode}
+                        onChange={(e) => {
+                          setBankCode(e.target.value)
+                          setBankVerified(false)
+                        }}
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium"
+                      >
+                        {NIGERIAN_BANKS.map((b) => (
+                          <option key={b.code} value={b.code}>
+                            {b.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                        10-Digit Corporate NUBAN
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={10}
+                        value={accountNumber}
+                        onChange={(e) => {
+                          setAccountNumber(e.target.value.replace(/\D/g, '').slice(0, 10))
+                          setBankVerified(false)
+                        }}
+                        placeholder="0123456789"
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono font-medium"
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      onClick={handleVerifyBank}
+                      disabled={bankVerifying}
+                      className="h-9 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer"
+                    >
+                      {bankVerifying ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : bankVerified ? (
+                        'Verified ✓'
+                      ) : (
+                        'Verify Bank'
+                      )}
+                    </Button>
+                  </div>
+                )}
+
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    onClick={handleUpgradeToOrganization}
+                    disabled={orgUpgrading || Boolean(uploadingField)}
+                    className="bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs rounded-xl h-10 px-5 gap-1.5 cursor-pointer"
+                  >
+                    {orgUpgrading ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Upgrading...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Building2 className="w-3.5 h-3.5" />
+                        <span>Complete Switch to Organization</span>
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     )
   }
@@ -437,7 +1288,7 @@ export function OnboardingWizard({
             </span>
             <span className="text-emerald-600 font-bold">Submitted</span>
           </div>
-          {sellerType === 'business' && (
+          {effectiveSellerType === 'business' && (
             <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800">
               <span className="font-bold flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Business KYB &amp; CAC Documents
@@ -477,32 +1328,6 @@ export function OnboardingWizard({
     )
   }
 
-  if (viewState === 'action_required') {
-    return (
-      <div className="bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 rounded-3xl p-6 sm:p-8 shadow-xs space-y-5">
-        <div className="flex items-start gap-3.5">
-          <div className="w-11 h-11 rounded-2xl bg-amber-100 dark:bg-amber-950 text-amber-600 flex items-center justify-center shrink-0">
-            <AlertTriangle className="w-5 h-5" />
-          </div>
-          <div className="space-y-1">
-            <h1 className="text-lg font-black text-slate-900 dark:text-white">Action Required</h1>
-            <p className="text-xs text-slate-600 dark:text-slate-300">
-              {verification?.action_required_note ||
-                profile?.verification_feedback ||
-                'Additional clarity or a clearer document upload is required to complete your verification.'}
-            </p>
-          </div>
-        </div>
-        <Button
-          onClick={() => setViewState('draft')}
-          className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs rounded-xl h-10 px-5 cursor-pointer"
-        >
-          Update Details &amp; Resubmit
-        </Button>
-      </div>
-    )
-  }
-
   if (viewState === 'rejected') {
     return (
       <div className="bg-white dark:bg-slate-900 border border-red-300 dark:border-red-900 rounded-3xl p-6 sm:p-8 shadow-xs space-y-5">
@@ -524,6 +1349,134 @@ export function OnboardingWizard({
               Contact Support
             </Button>
           </Link>
+        </div>
+      </div>
+    )
+  }
+
+  /* =========================================================================
+     FOCUSED MISSING-ITEMS VIEW: For accounts that already have some details
+     on file (or action_required) — ONLY displays what is still needed!
+     ========================================================================= */
+  if (
+    !showFullWizard &&
+    (viewState === 'action_required' || completedItems.length > 0) &&
+    missingItems.length > 0
+  ) {
+    return (
+      <div className="space-y-5">
+        {errorMsg && (
+          <div className="p-3.5 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs font-semibold text-red-700 dark:text-red-300 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-red-600" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+        {successMsg && (
+          <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+            <span>{successMsg}</span>
+          </div>
+        )}
+
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-7 shadow-xs space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
+            <div>
+              <h1 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">
+                Finish Your Verification
+              </h1>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {completedItems.length} of {checklistItems.length} items already on file — complete just the {missingItems.length} remaining item{missingItems.length === 1 ? '' : 's'} below.
+              </p>
+            </div>
+
+            {/* 1-Click Account Type Switcher (Individual <-> Organization) */}
+            <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={() => setSellerType('individual')}
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                  effectiveSellerType === 'individual'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Individual
+              </button>
+              <button
+                type="button"
+                onClick={() => setSellerType('business')}
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                  effectiveSellerType === 'business'
+                    ? 'bg-purple-600 text-white shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Switch to Organization
+              </button>
+            </div>
+          </div>
+
+          {viewState === 'action_required' && (
+            <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <span>
+                {verification?.action_required_note ||
+                  profile?.verification_feedback ||
+                  'Please complete the missing items below to finalize verification.'}
+              </span>
+            </div>
+          )}
+
+          {/* Already-Completed Summary Chips */}
+          {completedItems.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-bold text-slate-400">Already completed:</span>
+              {completedItems.map((item) => (
+                <span
+                  key={item.key}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-900 text-[11px] font-bold text-emerald-700 dark:text-emerald-300"
+                >
+                  <CheckCircle2 className="w-3 h-3" />
+                  {item.label}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {renderMissingSectionsFields()}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => {
+                setSellerType(effectiveSellerType)
+                setStep(1)
+                setShowFullWizard(true)
+              }}
+              className="text-xs font-bold text-slate-500 hover:text-blue-600 transition cursor-pointer"
+            >
+              Edit all details in full wizard
+            </button>
+
+            <Button
+              type="button"
+              onClick={handleSaveMissingItems}
+              disabled={savingMissing || Boolean(uploadingField)}
+              className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl h-10 px-6 gap-1.5 cursor-pointer"
+            >
+              {savingMissing ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Submitting...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Complete Verification</span>
+                </>
+              )}
+            </Button>
+          </div>
         </div>
       </div>
     )
