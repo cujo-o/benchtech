@@ -8,7 +8,6 @@ import { AdImpressionTracker } from '@/components/storefront/AdImpressionTracker
 import { AdProductCardWrapper } from '@/components/storefront/AdProductCardWrapper'
 import { getActiveDealPricing } from '@/lib/promotions/dealPricing'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import {
   ShoppingBag,
   Store,
@@ -253,31 +252,27 @@ export default async function LandingGatewayPage() {
       </header>
 
       <main className="max-w-7xl w-full mx-auto px-3.5 sm:px-6 py-4 sm:py-5 space-y-5 sm:space-y-6">
-        {/* 1. Compact Split Hero Banner + Quick Entry Cards (Keeps products above the fold on PC & Mobile) */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 items-stretch">
-          {/* Main Hero Visual */}
-          <div className="lg:col-span-8 relative rounded-2xl sm:rounded-3xl overflow-hidden bg-slate-900 text-white border border-slate-800 flex flex-col justify-between p-4 sm:p-6 gap-4">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={HERO_HARDWARE_BACKGROUNDS[Math.floor(Math.random() * HERO_HARDWARE_BACKGROUNDS.length)]}
-              alt="Hardware Showcase"
-              className="absolute inset-0 w-full h-full object-cover opacity-65 sm:opacity-75"
-            />
-            <div className="absolute inset-0 bg-gradient-to-r from-slate-950/92 via-slate-950/65 to-slate-950/15" />
+        {/* 1. Full-Width Clean Hero Banner */}
+        <section className="relative w-full rounded-2xl sm:rounded-3xl overflow-hidden bg-slate-900 text-white border border-slate-800 px-4 py-5 sm:px-7 sm:py-6">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={HERO_HARDWARE_BACKGROUNDS[Math.floor(Math.random() * HERO_HARDWARE_BACKGROUNDS.length)]}
+            alt="BenchTech Hardware"
+            className="absolute inset-0 w-full h-full object-cover opacity-65 sm:opacity-75"
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-slate-950/92 via-slate-950/65 to-slate-950/15" />
 
-            <div className="relative z-10 max-w-xl space-y-2">
-              <Badge className="bg-blue-600/20 text-blue-300 border border-blue-500/30 text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5">
-                Abuja Electronics Marketplace
-              </Badge>
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div className="max-w-xl space-y-1.5">
               <h1 className="text-xl sm:text-3xl font-black tracking-tight text-white leading-tight">
-                Buy and Sell Verified Hardware in Abuja.
+                Verified Tech in Abuja
               </h1>
-              <p className="text-[11px] sm:text-xs text-slate-200 leading-relaxed max-w-lg">
-                Browse laptops, smartphones, and consoles from identity-verified Abuja stores. Every order includes physical inspection upon delivery.
+              <p className="text-xs sm:text-sm text-slate-200 max-w-md">
+                Laptops, phones, and consoles with physical inspection on delivery.
               </p>
             </div>
 
-            <div className="relative z-10 flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <Link href="/products">
                 <Button className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl h-9 sm:h-10 px-4 sm:px-5 gap-1.5 cursor-pointer">
                   <span>Explore Catalog</span>
@@ -294,68 +289,14 @@ export default async function LandingGatewayPage() {
               </Link>
             </div>
           </div>
-
-          {/* Right Column: Buyer & Seller Quick Entry Cards (Compact 2-up on mobile, stacked on PC) */}
-          <div className="lg:col-span-4 grid grid-cols-2 lg:grid-cols-1 gap-2.5 sm:gap-3">
-            <Link
-              href="/register?role=buyer"
-              className="group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500 dark:hover:border-blue-500 rounded-2xl sm:rounded-3xl p-3.5 sm:p-4 flex flex-col justify-between transition shadow-2xs"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
-                  <ShoppingBag className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
-                </div>
-                <span className="text-[10px] sm:text-[11px] font-bold text-blue-600 dark:text-blue-400 flex items-center gap-0.5 group-hover:translate-x-0.5 transition">
-                  <span>Start Shopping</span>
-                  <ArrowRight className="w-3 h-3" />
-                </span>
-              </div>
-              <div className="pt-2.5">
-                <h2 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
-                  Buyer Account
-                </h2>
-                <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">
-                  Compare device specs, order with delivery inspection, and track warranties.
-                </p>
-              </div>
-            </Link>
-
-            <Link
-              href="/register?role=seller"
-              className="group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-purple-500 dark:hover:border-purple-500 rounded-2xl sm:rounded-3xl p-3.5 sm:p-4 flex flex-col justify-between transition shadow-2xs"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-purple-600 text-white flex items-center justify-center shrink-0">
-                  <Store className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
-                </div>
-                <span className="text-[10px] sm:text-[11px] font-bold text-purple-600 dark:text-purple-400 flex items-center gap-0.5 group-hover:translate-x-0.5 transition">
-                  <span>Open a Store</span>
-                  <ArrowRight className="w-3 h-3" />
-                </span>
-              </div>
-              <div className="pt-2.5">
-                <h2 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
-                  Seller Account
-                </h2>
-                <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">
-                  Complete one-time verification to list inventory and receive bank payouts.
-                </p>
-              </div>
-            </Link>
-          </div>
         </section>
 
-        {/* 2. Sponsored-First + Randomized Marketplace Feed (ABOVE THE FOLD ON PC & MOBILE) */}
+        {/* 2. Live Marketplace Listings (Immediately above the fold on PC & Mobile) */}
         <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 dark:border-slate-800 pb-2.5">
-            <div>
-              <h2 className="text-sm sm:text-lg font-black text-slate-900 dark:text-white">
-                Available Hardware in Abuja
-              </h2>
-              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
-                Featured and verified listings ready for pickup or Abuja courier delivery
-              </p>
-            </div>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
+              Available Hardware in Abuja
+            </h2>
             <div className="flex items-center gap-2 overflow-x-auto [scrollbar-width:none]">
               {FEATURED_CATEGORIES.map((cat) => (
                 <Link
@@ -370,7 +311,7 @@ export default async function LandingGatewayPage() {
                 href="/products"
                 className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 shrink-0"
               >
-                <span>Full Catalog</span>
+                <span>View All</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </Link>
             </div>
@@ -523,7 +464,50 @@ export default async function LandingGatewayPage() {
           </div>
         </section>
 
-        {/* 4. Trust Bar */}
+        {/* 4. Buyer & Seller Account Entry Cards */}
+        <section className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+          <Link
+            href="/register?role=buyer"
+            className="group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500 rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-3 transition shadow-2xs"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+                <ShoppingBag className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                  Buyer Account
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                  Shop with delivery inspection and 72h protection.
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-blue-600 shrink-0 group-hover:translate-x-0.5 transition" />
+          </Link>
+
+          <Link
+            href="/register?role=seller"
+            className="group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-purple-500 rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-3 transition shadow-2xs"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-purple-600 text-white flex items-center justify-center shrink-0">
+                <Store className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                  Seller Account
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                  Verify your store, list stock, and receive payouts.
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-purple-600 shrink-0 group-hover:translate-x-0.5 transition" />
+          </Link>
+        </section>
+
+        {/* 5. Trust Bar */}
         <section className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xs">
           <div className="flex items-center gap-3.5">
             <div className="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">

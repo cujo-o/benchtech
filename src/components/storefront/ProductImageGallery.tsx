@@ -45,16 +45,16 @@ export function ProductImageGallery({
 
   if (!images || images.length === 0) {
     return (
-      <div className="w-full aspect-[4/3] bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl flex items-center justify-center text-slate-400 text-xs">
+      <div className="w-full aspect-[4/3] max-h-[245px] sm:max-h-[400px] bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl flex items-center justify-center text-slate-400 text-xs">
         No images available
       </div>
     )
   }
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-2.5 sm:space-y-3.5">
       <div
-        className="relative aspect-[4/3] w-full bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl overflow-hidden flex items-center justify-center select-none"
+        className="relative aspect-[4/3] max-h-[245px] sm:max-h-[400px] w-full bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl sm:rounded-3xl overflow-hidden flex items-center justify-center select-none"
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
@@ -63,7 +63,7 @@ export function ProductImageGallery({
         <img
           src={images[activeIndex]}
           alt={`${title} - view ${activeIndex + 1}`}
-          className="w-full h-full object-contain p-4 transition-all duration-300"
+          className="w-full h-full object-contain p-2.5 sm:p-4 transition-all duration-300"
         />
 
         {hasMultiple && (
@@ -110,13 +110,13 @@ export function ProductImageGallery({
       </div>
 
       {hasMultiple && (
-        <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
+        <div className="flex items-center gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none]">
           {images.map((img, idx) => (
             <button
               key={idx}
               type="button"
               onClick={() => setActiveIndex(idx)}
-              className={`relative w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden border-2 shrink-0 bg-white dark:bg-slate-900 transition cursor-pointer ${
+              className={`relative w-12 h-12 sm:w-16 sm:h-16 rounded-xl sm:rounded-2xl overflow-hidden border-2 shrink-0 bg-white dark:bg-slate-900 transition cursor-pointer ${
                 idx === activeIndex
                   ? 'border-blue-600 ring-2 ring-blue-500/20 shadow-sm'
                   : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 opacity-75 hover:opacity-100'

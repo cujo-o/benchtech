@@ -3,6 +3,7 @@ import { Inter } from 'next/font/google'
 import './globals.css'
 import { ThemeProvider } from '@/components/theme-provider'
 import { MobileBottomNav } from '@/components/storefront/MobileBottomNav'
+import { FloatingAiHelper } from '@/components/storefront/FloatingAiHelper'
 
 const inter = Inter({ subsets: ['latin'], display: 'swap' })
 
@@ -91,6 +92,7 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           {children}
+          <FloatingAiHelper />
           <MobileBottomNav />
         </ThemeProvider>
       </body>

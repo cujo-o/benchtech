@@ -13,9 +13,13 @@ interface BuyingRequestModalProps {
     seller_id: string
     location?: string
   }
+  variant?: 'primary' | 'compact'
 }
 
-export function BuyingRequestModal({ product }: BuyingRequestModalProps) {
+export function BuyingRequestModal({
+  product,
+  variant = 'primary',
+}: BuyingRequestModalProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [success, setSuccess] = useState(false)
@@ -49,6 +53,20 @@ export function BuyingRequestModal({ product }: BuyingRequestModalProps) {
   }
 
   if (!isOpen) {
+    if (variant === 'compact') {
+      return (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setIsOpen(true)}
+          className="w-full h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 font-bold text-[11px] sm:text-xs cursor-pointer truncate"
+        >
+          <span className="truncate">Request / Inquire</span>
+        </Button>
+      )
+    }
+
     return (
       <Button
         onClick={() => setIsOpen(true)}

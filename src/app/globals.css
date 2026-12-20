@@ -143,3 +143,48 @@
     outline-offset: 2px;
   }
 }
+
+@keyframes benchbot-float {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0px) rotate(0deg);
+  }
+  25% {
+    transform: translate3d(-8px, -10px, 0px) rotate(-2deg);
+  }
+  50% {
+    transform: translate3d(-2px, -18px, 0px) rotate(1.5deg);
+  }
+  75% {
+    transform: translate3d(6px, -8px, 0px) rotate(-1deg);
+  }
+}
+
+@keyframes benchbot-blink {
+  0%, 92%, 100% {
+    transform: scaleY(1);
+  }
+  95%, 97% {
+    transform: scaleY(0.12);
+  }
+}
+
+.animate-benchbot-float {
+  animation: benchbot-float 6.5s ease-in-out infinite;
+}
+
+.animate-benchbot-float:hover {
+  animation-play-state: paused;
+}
+
+.animate-benchbot-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: benchbot-blink 4.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-benchbot-float,
+  .animate-benchbot-eye {
+    animation: none;
+  }
+}

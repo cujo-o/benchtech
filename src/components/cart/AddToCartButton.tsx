@@ -31,7 +31,7 @@ interface AddToCartButtonProps {
     specs?: Record<string, any>
     profiles?: any
   }
-  variant?: 'full' | 'icon'
+  variant?: 'full' | 'primary' | 'icon'
 }
 
 export function AddToCartButton({
@@ -106,6 +106,37 @@ export function AddToCartButton({
           </span>
         )}
       </button>
+    )
+  }
+
+  if (variant === 'primary') {
+    return (
+      <Button
+        type="button"
+        onClick={handleAdd}
+        className={`w-full h-11 sm:h-12 px-5 rounded-xl text-sm font-bold gap-2 transition shadow-sm cursor-pointer ${
+          added || isAlreadyInCart
+            ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+            : 'bg-blue-600 hover:bg-blue-700 text-white'
+        }`}
+      >
+        {added ? (
+          <>
+            <Check className="w-4 h-4" />
+            <span>Added to Cart ({cartEntry?.quantity || 1})</span>
+          </>
+        ) : isAlreadyInCart ? (
+          <>
+            <Check className="w-4 h-4" />
+            <span>In Cart ({cartEntry?.quantity}) • Add Another</span>
+          </>
+        ) : (
+          <>
+            <ShoppingBag className="w-4 h-4" />
+            <span>Add to Cart</span>
+          </>
+        )}
+      </Button>
     )
   }
 
