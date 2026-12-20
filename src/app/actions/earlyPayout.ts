@@ -31,7 +31,7 @@ export async function requestEarlyPayout(orderId: string, percentage: 50 | 100) 
       .select('*')
       .eq('id', orderId)
       .single(),
-    computeSellerReputation(user.id),
+    computeSellerReputation(user.id, { bypassCache: true }),
   ])
 
   if (error || !order) return { success: false, error: 'Order not found' }

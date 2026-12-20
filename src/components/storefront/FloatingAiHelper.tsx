@@ -6,7 +6,54 @@ import { usePathname } from 'next/navigation'
 import { X, Send, ArrowRight, Loader2 } from 'lucide-react'
 
 const DISMISS_STORAGE_KEY = 'benchtech_ai_helper_dismissed'
-const SESSION_SEEN_KEY = 'benchtech_ai_helper_seen'
+const DAILY_STATE_KEY = 'benchtech_ai_helper_daily'
+const MAX_APPEARANCES_PER_DAY = 3
+const COOLDOWN_MS = 45 * 60 * 1000 // Minimum 45 minutes between appearances
+
+function getTodayDateKey(): string {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+function readDailyState(): { date: string; count: number; lastShownAt: number } {
+  const today = getTodayDateKey()
+  try {
+    const raw = localStorage.getItem(DAILY_STATE_KEY)
+    if (!raw) return { date: today, count: 0, lastShownAt: 0 }
+    const parsed = JSON.parse(raw) as {
+      date?: string
+      count?: number
+      lastShownAt?: number
+    }
+    if (parsed.date !== today) {
+      return { date: today, count: 0, lastShownAt: 0 }
+    }
+    return {
+      date: today,
+      count: Math.max(0, Number(parsed.count || 0)),
+      lastShownAt: Math.max(0, Number(parsed.lastShownAt || 0)),
+    }
+  } catch {
+    return { date: today, count: 0, lastShownAt: 0 }
+  }
+}
+
+function recordAppearance(): void {
+  try {
+    const state = readDailyState()
+    localStorage.setItem(
+      DAILY_STATE_KEY,
+      JSON.stringify({
+        date: state.date,
+        count: state.count + 1,
+        lastShownAt: Date.now(),
+      })
+    )
+  } catch {}
+}
 
 const ALLOWED_PREFIXES = [
   '/',
@@ -129,7 +176,7 @@ export function FloatingAiHelper() {
     if (unmountTimerRef.current) clearTimeout(unmountTimerRef.current)
   }
 
-  // Schedule gentle entrance on eligible shopping pages (if not dismissed or already shown this session)
+  // Schedule gentle entrance on eligible shopping pages (max 3x/day, 45m cooldown, never if permanently dismissed)
   useEffect(() => {
     clearTimers()
 
@@ -140,10 +187,14 @@ export function FloatingAiHelper() {
     }
 
     try {
-      if (
-        localStorage.getItem(DISMISS_STORAGE_KEY) === '1' ||
-        sessionStorage.getItem(SESSION_SEEN_KEY) === '1'
-      ) {
+      if (localStorage.getItem(DISMISS_STORAGE_KEY) === '1') {
+        return
+      }
+      const daily = readDailyState()
+      if (daily.count >= MAX_APPEARANCES_PER_DAY) {
+        return
+      }
+      if (daily.lastShownAt > 0 && Date.now() - daily.lastShownAt < COOLDOWN_MS) {
         return
       }
     } catch {
@@ -151,6 +202,7 @@ export function FloatingAiHelper() {
     }
 
     const enterTimer = setTimeout(() => {
+      recordAppearance()
       setFadingOut(false)
       setVisible(true)
       setShowBubble(true)
@@ -175,9 +227,6 @@ export function FloatingAiHelper() {
     }
 
     hideTimerRef.current = setTimeout(() => {
-      try {
-        sessionStorage.setItem(SESSION_SEEN_KEY, '1')
-      } catch {}
       setShowBubble(false)
       setFadingOut(true)
       unmountTimerRef.current = setTimeout(() => {

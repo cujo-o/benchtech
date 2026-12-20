@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
+import { createClient, getRequestUser, getRequestProfile } from '@/lib/supabase/server'
 import { getSellerListingBillingSummary } from '@/lib/seller/listingBilling'
 import { computeSellerReputation } from '@/lib/reputation/engine'
 import { SellerReputationBar } from '@/components/reputation/SellerReputationBar'
@@ -24,24 +24,21 @@ import {
 export const dynamic = 'force-dynamic'
 
 export default async function SellerDashboardPage() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const [user, supabase] = await Promise.all([getRequestUser(), createClient()])
 
   if (!user) {
     redirect('/login?next=/seller/dashboard')
   }
 
   const [
-    { data: profile },
+    profile,
     { data: products },
     { data: orders },
     { data: enquiries },
     listingBilling,
     sellerReputation,
   ] = await Promise.all([
-    supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
+    getRequestProfile(),
     supabase
       .from('products')
       .select('id, title, price, status, condition, created_at')
@@ -51,7 +48,8 @@ export default async function SellerDashboardPage() {
       .from('orders')
       .select('*, product:products(title), buyer:profiles!orders_buyer_id_fkey(full_name, district)')
       .eq('seller_id', user.id)
-      .order('created_at', { ascending: false }),
+      .order('created_at', { ascending: false })
+      .limit(200),
     supabase
       .from('enquiries')
       .select('id, status')

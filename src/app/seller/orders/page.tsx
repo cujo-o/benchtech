@@ -66,10 +66,6 @@ export default async function SellerOrdersPage({
   const rawPaidOrders = paidOrders || []
   const allInquiries = inquiries || []
 
-  const buyerRepMap = await computeBuyerReputationsBatch(
-    rawPaidOrders.map((o) => String(o.buyer_id || '')).filter(Boolean)
-  )
-
   const adminDb = getAdminDb()
   const orderIds = rawPaidOrders.map((o) => o.id)
   const paymentRefs = Array.from(
@@ -81,18 +77,23 @@ export default async function SellerOrdersPage({
   )
   const auditItemsMap = new Map<string, Array<Record<string, unknown>>>()
 
-  if (orderIds.length > 0) {
-    const { data: checkoutAudits } = await adminDb
-      .from('audit_events')
-      .select('target_id, metadata')
-      .eq('action', 'order_checkout_completed')
-      .in('target_id', [...orderIds, ...paymentRefs])
+  const [buyerRepMap, checkoutAuditsRes] = await Promise.all([
+    computeBuyerReputationsBatch(
+      rawPaidOrders.map((o) => String(o.buyer_id || '')).filter(Boolean)
+    ),
+    orderIds.length > 0
+      ? adminDb
+          .from('audit_events')
+          .select('target_id, metadata')
+          .eq('action', 'order_checkout_completed')
+          .in('target_id', [...orderIds, ...paymentRefs])
+      : Promise.resolve({ data: [] as Array<{ target_id: string | null; metadata: unknown }> }),
+  ])
 
-    for (const ev of checkoutAudits || []) {
-      const meta = (ev.metadata || {}) as { items?: Array<Record<string, unknown>> }
-      if (ev.target_id && Array.isArray(meta.items)) {
-        auditItemsMap.set(ev.target_id, meta.items)
-      }
+  for (const ev of checkoutAuditsRes.data || []) {
+    const meta = (ev.metadata || {}) as { items?: Array<Record<string, unknown>> }
+    if (ev.target_id && Array.isArray(meta.items)) {
+      auditItemsMap.set(ev.target_id, meta.items)
     }
   }
 
@@ -110,8 +111,9 @@ export default async function SellerOrdersPage({
     const { data: sellerProds } = await adminDb
       .from('products')
       .select('id, title, price, condition, brand, model, category, images, specs, seller_id')
+      .eq('seller_id', user.id)
       .order('created_at', { ascending: false })
-      .limit(250)
+      .limit(200)
     catalogProducts = (sellerProds || []) as Array<Record<string, unknown>>
   }
 

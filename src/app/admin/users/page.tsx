@@ -24,20 +24,26 @@ export default async function AdminUsersPage({
       data: { user: currentAdmin },
     },
     { data: profiles },
-    { data: authUsersData },
   ] = await Promise.all([
     supabase.auth.getUser(),
     adminDb
       .from('profiles')
       .select('*')
-      .order('created_at', { ascending: false }),
-    adminDb.auth.admin.listUsers({ page: 1, perPage: 500 }),
+      .order('created_at', { ascending: false })
+      .limit(500),
   ])
 
+  const missingEmailCount = (profiles || []).filter((p) => !p.email).length
   const authEmailMap = new Map<string, string>()
-  for (const au of authUsersData?.users || []) {
-    if (au.id && au.email) {
-      authEmailMap.set(au.id, au.email.trim().toLowerCase())
+  if (missingEmailCount > 0) {
+    const { data: authUsersData } = await adminDb.auth.admin.listUsers({
+      page: 1,
+      perPage: 500,
+    })
+    for (const au of authUsersData?.users || []) {
+      if (au.id && au.email) {
+        authEmailMap.set(au.id, au.email.trim().toLowerCase())
+      }
     }
   }
 

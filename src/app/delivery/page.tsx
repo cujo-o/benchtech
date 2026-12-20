@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
+import { getRequestUser, getRequestProfile } from '@/lib/supabase/server'
 import {
   getAdminDb,
   isAdminProfile,
@@ -27,10 +27,7 @@ export default async function DeliveryDashboardPage({
   const params = await searchParams
   const activeTab = params?.tab || 'active'
 
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const user = await getRequestUser()
 
   if (!user) {
     redirect('/login?next=/delivery')
@@ -38,7 +35,7 @@ export default async function DeliveryDashboardPage({
 
   const adminDb = getAdminDb()
   const [
-    { data: profile },
+    profile,
     { data: allProfiles },
     { data: rawOrders },
     { data: deliveryAudits },
@@ -46,7 +43,7 @@ export default async function DeliveryDashboardPage({
     { data: earningEvents },
     policy,
   ] = await Promise.all([
-    adminDb.from('profiles').select('*').eq('id', user.id).maybeSingle(),
+    getRequestProfile(),
     adminDb
       .from('profiles')
       .select('id, full_name, business_name, phone')

@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
+import { getRequestUser, getRequestProfile } from '@/lib/supabase/server'
 import { SellerSidebar } from '@/components/seller/SellerSidebar'
 
 export const dynamic = 'force-dynamic'
@@ -9,20 +9,13 @@ export default async function SellerLayout({
 }: {
   children: React.ReactNode
 }) {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const user = await getRequestUser()
 
   if (!user) {
     redirect('/login?next=/seller/dashboard')
   }
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', user.id)
-    .maybeSingle()
+  const profile = await getRequestProfile()
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col lg:flex-row transition-colors duration-200">

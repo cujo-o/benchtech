@@ -220,15 +220,40 @@ function isSellerFaultDispute(
   return true
 }
 
+const REPUTATION_CACHE_TTL_MS = 45_000
+const REPUTATION_CACHE_MAX = 200
+const sellerReputationCache = new Map<
+  string,
+  { data: SellerReputationReport; expiresAt: number }
+>()
+
+export function invalidateSellerReputationCache(sellerId?: string) {
+  if (sellerId) {
+    sellerReputationCache.delete(sellerId)
+  } else {
+    sellerReputationCache.clear()
+  }
+}
+
 /**
  * Computes a seller's full, data-backed Reputation Score (0–100), earned T1/T2/T3 Tier,
  * 7 performance pillars, verified reviews, tier progression checklist, and extended storefront metadata.
  *
  * Subscriptions (Pro/Pro Max), ad spend, and registration age NEVER grant higher tiers.
+ * Uses a 45s bounded in-memory cache for fast storefront/dashboard reads; pass `{ bypassCache: true }`
+ * on authoritative financial settlement paths.
  */
 export async function computeSellerReputation(
-  sellerId: string
+  sellerId: string,
+  options?: { bypassCache?: boolean }
 ): Promise<SellerReputationReport> {
+  if (!options?.bypassCache) {
+    const hit = sellerReputationCache.get(sellerId)
+    if (hit && hit.expiresAt > Date.now()) {
+      return hit.data
+    }
+  }
+
   const adminDb = getAdminDb()
 
   const [
@@ -876,7 +901,7 @@ export async function computeSellerReputation(
     })
   }
 
-  return {
+  const report: SellerReputationReport = {
     sellerId,
     score,
     hasSufficientHistory,
@@ -909,6 +934,17 @@ export async function computeSellerReputation(
     verifiedReviews,
     storefrontExtended,
   }
+
+  if (sellerReputationCache.size >= REPUTATION_CACHE_MAX) {
+    const oldestKey = sellerReputationCache.keys().next().value
+    if (oldestKey) sellerReputationCache.delete(oldestKey)
+  }
+  sellerReputationCache.set(sellerId, {
+    data: report,
+    expiresAt: Date.now() + REPUTATION_CACHE_TTL_MS,
+  })
+
+  return report
 }
 
 /**

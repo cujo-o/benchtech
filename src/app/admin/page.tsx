@@ -32,27 +32,37 @@ export default async function AdminOverviewPage() {
   ] = await Promise.all([
     adminDb
       .from('orders')
-      .select('*, product:products(title), buyer:profiles!orders_buyer_id_fkey(full_name)')
-      .order('created_at', { ascending: false }),
-    adminDb.from('products').select('id, title, price, category, status, is_featured, created_at'),
+      .select(
+        'id, order_number, payment_reference, total_amount, amount, marketplace_fee, ad_fee, seller_payout, payout_status, order_status, delivery_status, created_at, product:products(title), buyer:profiles!orders_buyer_id_fkey(full_name)'
+      )
+      .order('created_at', { ascending: false })
+      .limit(300),
+    adminDb
+      .from('products')
+      .select('id, title, price, category, status, is_featured, created_at')
+      .limit(500),
     adminDb
       .from('profiles')
       .select(
         'id, full_name, business_name, role, is_seller, tech_trust_status, seller_plan, subscription_tier, subscription_plan, available_payout, created_at'
-      ),
+      )
+      .limit(500),
     adminDb
       .from('seller_verifications')
-      .select('*')
-      .order('submitted_at', { ascending: false }),
-    adminDb.from('ad_wallets').select('balance'),
+      .select(
+        'id, seller_id, status, seller_type, business_name, legal_name, city, bank_name, account_number, submitted_at'
+      )
+      .order('submitted_at', { ascending: false })
+      .limit(100),
+    adminDb.from('ad_wallets').select('balance').limit(500),
     adminDb
       .from('audit_events')
-      .select('*')
+      .select('id, action, created_at')
       .order('created_at', { ascending: false })
       .limit(8),
   ])
 
-  const allOrders = orders || []
+  const allOrders = (orders || []) as any[]
   const allProducts = products || []
   const allProfiles = profiles || []
   const allVerifications = verifications || []

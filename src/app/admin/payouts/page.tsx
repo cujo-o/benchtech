@@ -29,20 +29,20 @@ export default async function AdminPayoutsPage() {
   ] = await Promise.all([
     adminDb
       .from('profiles')
-      .select('*')
-      .order('available_payout', { ascending: false }),
+      .select('id, full_name, business_name, email, phone, role, is_seller, bank_name, account_number, account_name, available_payout')
+      .order('available_payout', { ascending: false })
+      .limit(500),
     adminDb
       .from('audit_events')
-      .select('*')
+      .select('id, actor_id, target_id, result, metadata, created_at')
       .eq('action', 'seller_requested_bank_withdrawal')
       .order('created_at', { ascending: false })
       .limit(50),
     adminDb
       .from('orders')
-      .select(
-        '*, product:products(title), seller:profiles!orders_seller_id_fkey(id, business_name, full_name, bank_name, account_number, account_name)'
-      )
-      .order('created_at', { ascending: false }),
+      .select('id, order_number, amount, total_amount, seller_payout, payout_status, order_status, delivery_status, protection_ends_at, created_at, seller_id, product:products(title), seller:profiles!orders_seller_id_fkey(id, business_name, full_name, bank_name, account_number, account_name)')
+      .order('created_at', { ascending: false })
+      .limit(200),
   ])
 
   const profileMap = new Map<string, any>()
@@ -64,7 +64,7 @@ export default async function AdminPayoutsPage() {
       Number(p.available_payout || 0) > 0
   )
 
-  const heldOrders = (allOrders || []).filter(
+  const heldOrders = ((allOrders || []) as any[]).filter(
     (o) =>
       o.payout_status === 'on_hold' &&
       o.order_status !== 'cancelled' &&

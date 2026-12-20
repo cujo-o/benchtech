@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { createClient } from '@/lib/supabase/server'
+import { getRequestUser, getRequestProfile } from '@/lib/supabase/server'
 import { signOut } from '@/app/(auth)/actions'
 import { MobileSidebarDrawer } from '@/components/storefront/MobileSidebarDrawer'
 import { CartDrawer } from '@/components/cart/CartDrawer'
@@ -14,20 +14,8 @@ import {
 } from 'lucide-react'
 
 export async function Navbar() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
-  let profile: any = null
-  if (user) {
-    const { data } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', user.id)
-      .maybeSingle()
-    profile = data
-  }
+  const user = await getRequestUser()
+  const profile: any = user ? await getRequestProfile() : null
 
   const userRoles: string[] = Array.isArray(profile?.roles)
     ? profile.roles

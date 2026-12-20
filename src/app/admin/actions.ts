@@ -4,7 +4,13 @@ import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { getAdminDb } from '@/lib/supabase/admin'
 import { restoreOrderInventoryStock } from '@/lib/inventory/stockSafety'
-import { getPlatformPolicyConfig } from '@/lib/platformSettings'
+import {
+  getPlatformPolicyConfig,
+  invalidatePlatformPolicyCache,
+} from '@/lib/platformSettings'
+import { invalidateAdminSidebarCountsCache } from '@/lib/admin/sidebarCounts'
+import { invalidateSellerReputationCache } from '@/lib/reputation/engine'
+import { invalidateSellerBillingCache } from '@/lib/seller/listingBilling'
 import { sendOrderStatusNotificationEmail } from '@/lib/notifications/orderEmail'
 import {
   applyTieredDeliverySettlement,
@@ -374,6 +380,11 @@ export async function adminRefundOrder(orderId: string): Promise<void> {
 
   revalidatePath('/admin/orders')
   revalidatePath(`/admin/orders/${orderId}`)
+  if (order?.seller_id) {
+    invalidateSellerReputationCache(order.seller_id)
+  }
+  invalidateAdminSidebarCountsCache()
+
   revalidatePath('/admin/disputes')
   revalidatePath(`/orders/${orderId}`)
   revalidatePath('/admin')
@@ -466,6 +477,11 @@ export async function adminPartialRefundOrder(formData: FormData): Promise<void>
 
   revalidatePath('/admin/orders')
   revalidatePath(`/admin/orders/${orderId}`)
+  if (order?.seller_id) {
+    invalidateSellerReputationCache(order.seller_id)
+  }
+  invalidateAdminSidebarCountsCache()
+
   revalidatePath('/admin/disputes')
   revalidatePath(`/orders/${orderId}`)
   revalidatePath('/seller/wallet')
@@ -1158,6 +1174,11 @@ export async function adminResolveDispute(
     ])
   }
 
+  if (disputeRow?.seller_id) {
+    invalidateSellerReputationCache(disputeRow.seller_id)
+  }
+  invalidateAdminSidebarCountsCache()
+
   revalidatePath('/admin/disputes')
   revalidatePath(`/disputes/${disputeId}`)
   revalidatePath('/admin/orders')
@@ -1422,6 +1443,10 @@ export async function adminSavePlatformSettings(formData: FormData) {
       approvedProofMethod,
     },
   })
+
+  invalidatePlatformPolicyCache()
+  invalidateAdminSidebarCountsCache()
+  invalidateSellerBillingCache()
 
   revalidatePath('/admin/settings')
   revalidatePath('/admin/techpass')

@@ -252,19 +252,19 @@ export default async function LandingGatewayPage() {
       </header>
 
       <main className="max-w-7xl w-full mx-auto px-3.5 sm:px-6 py-4 sm:py-5 space-y-5 sm:space-y-6">
-        {/* 1. Full-Width Clean Hero Banner */}
-        <section className="relative w-full rounded-2xl sm:rounded-3xl overflow-hidden bg-slate-900 text-white border border-slate-800 px-4 py-5 sm:px-7 sm:py-6">
+        {/* 1. Full-Width Clean Hero Banner (Compact on mobile, rich visual height on PC) */}
+        <section className="relative w-full rounded-2xl sm:rounded-3xl overflow-hidden bg-slate-900 text-white border border-slate-800 px-4 py-5 sm:px-8 sm:py-7 sm:min-h-[172px] lg:min-h-[196px] flex items-end">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={HERO_HARDWARE_BACKGROUNDS[Math.floor(Math.random() * HERO_HARDWARE_BACKGROUNDS.length)]}
             alt="BenchTech Hardware"
             className="absolute inset-0 w-full h-full object-cover opacity-65 sm:opacity-75"
           />
-          <div className="absolute inset-0 bg-gradient-to-r from-slate-950/92 via-slate-950/65 to-slate-950/15" />
+          <div className="absolute inset-0 bg-gradient-to-r from-slate-950/92 via-slate-950/60 to-slate-950/15" />
 
-          <div className="relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="relative z-10 w-full flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div className="max-w-xl space-y-1.5">
-              <h1 className="text-xl sm:text-3xl font-black tracking-tight text-white leading-tight">
+              <h1 className="text-xl sm:text-3xl lg:text-4xl font-black tracking-tight text-white leading-tight">
                 Verified Tech in Abuja
               </h1>
               <p className="text-xs sm:text-sm text-slate-200 max-w-md">

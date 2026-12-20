@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
+import { createClient, getRequestUser, getRequestProfile } from '@/lib/supabase/server'
 import { getSponsoredProducts } from '@/lib/ads/getSponsoredProducts'
 import { Navbar } from '@/components/Navbar'
 import { BuyerSidebar } from '@/components/storefront/BuyerSidebar'
@@ -90,10 +90,7 @@ const CATEGORIES = [
 ]
 
 export default async function MarketplaceFeedPage() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const [user, supabase] = await Promise.all([getRequestUser(), createClient()])
 
   if (!user) {
     redirect('/')
@@ -104,8 +101,8 @@ export default async function MarketplaceFeedPage() {
       Math.floor(Math.random() * HERO_HARDWARE_BACKGROUNDS.length)
     ]
 
-  const [profileRes, sponsoredResults, { data: rawProducts }] = await Promise.all([
-    supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
+  const [profile, sponsoredResults, { data: rawProducts }] = await Promise.all([
+    getRequestProfile(),
     getSponsoredProducts({ limit: 8 }).catch(() => []),
     supabase
       .from('products')
@@ -115,8 +112,6 @@ export default async function MarketplaceFeedPage() {
       .eq('status', 'published')
       .limit(48),
   ])
-
-  const profile = profileRes.data
 
   const userRoles: string[] = Array.isArray(profile?.roles)
     ? profile.roles
@@ -315,19 +310,19 @@ export default async function MarketplaceFeedPage() {
 
         <main className="flex-1 min-w-0 px-3 py-3 sm:px-5 sm:py-4 lg:px-6 lg:py-5">
           <div className="max-w-[1440px] mx-auto space-y-4 lg:space-y-5">
-            {/* 1. FULL-WIDTH CLEAN BANNER */}
-            <section className="relative w-full rounded-2xl sm:rounded-3xl overflow-hidden bg-slate-900 border border-slate-800 px-4 py-4 sm:px-7 sm:py-6 text-white shadow-xs">
+            {/* 1. FULL-WIDTH CLEAN BANNER (Compact on mobile, bold wide visual on PC) */}
+            <section className="relative w-full rounded-2xl sm:rounded-3xl overflow-hidden bg-slate-900 border border-slate-800 px-4 py-4 sm:px-8 sm:py-7 sm:min-h-[168px] lg:min-h-[192px] flex items-end text-white shadow-xs">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={heroBgUrl}
                 alt="BenchTech Hardware"
                 className="absolute inset-0 w-full h-full object-cover object-center opacity-70 sm:opacity-80"
               />
-              <div className="absolute inset-0 bg-gradient-to-r from-slate-950/90 via-slate-950/60 to-slate-950/15" />
+              <div className="absolute inset-0 bg-gradient-to-r from-slate-950/90 via-slate-950/55 to-slate-950/15" />
 
-              <div className="relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-3.5">
-                <div className="max-w-xl space-y-1">
-                  <h1 className="text-xl sm:text-3xl font-black tracking-tight text-white leading-tight">
+              <div className="relative z-10 w-full flex flex-col sm:flex-row sm:items-end justify-between gap-3.5">
+                <div className="max-w-xl space-y-1 sm:space-y-1.5">
+                  <h1 className="text-xl sm:text-3xl lg:text-4xl font-black tracking-tight text-white leading-tight">
                     Verified Tech in Abuja
                   </h1>
                   <p className="text-xs sm:text-sm text-slate-200 font-medium">

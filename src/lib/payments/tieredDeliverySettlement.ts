@@ -1,6 +1,10 @@
 import { getAdminDb } from '@/lib/supabase/admin'
 import { getPlatformPolicyConfig } from '@/lib/platformSettings'
-import { computeSellerReputation, type SellerTrustTier } from '@/lib/reputation/engine'
+import {
+  computeSellerReputation,
+  invalidateSellerReputationCache,
+  type SellerTrustTier,
+} from '@/lib/reputation/engine'
 import { sendOrderStatusNotificationEmail } from '@/lib/notifications/orderEmail'
 
 /**
@@ -169,7 +173,7 @@ export async function applyTieredDeliverySettlement(
   }
 
   const sellerRep = order.seller_id
-    ? await computeSellerReputation(order.seller_id).catch(() => null)
+    ? await computeSellerReputation(order.seller_id, { bypassCache: true }).catch(() => null)
     : null
   const sellerTier: SellerTrustTier = sellerRep?.tier || 'T1'
   const immediatePct = sellerRep?.tierDef.immediatePercent ?? 0
@@ -263,6 +267,7 @@ export async function applyTieredDeliverySettlement(
         Number(sellerProf?.available_payout || 0) + netCreditedToWallet
     }
     await adminDb.from('profiles').update(profUpdates).eq('id', claimed.seller_id)
+    invalidateSellerReputationCache(claimed.seller_id)
   }
 
   const auditRows: Array<Record<string, unknown>> = [

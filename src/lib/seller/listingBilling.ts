@@ -45,9 +45,32 @@ export interface SellerListingBillingSummary {
  * - Once gifted/pack credits reach 0, extra listings auto-deduct `extraListingFeeNaira`
  *   (default ₦250, configurable in Admin Settings) from `ad_wallets.balance`.
  */
+const BILLING_CACHE_TTL_MS = 30_000
+const BILLING_CACHE_MAX = 200
+const sellerBillingCache = new Map<
+  string,
+  { data: SellerListingBillingSummary; expiresAt: number }
+>()
+
+export function invalidateSellerBillingCache(sellerId?: string) {
+  if (sellerId) {
+    sellerBillingCache.delete(sellerId)
+  } else {
+    sellerBillingCache.clear()
+  }
+}
+
 export async function getSellerListingBillingSummary(
-  sellerId: string
+  sellerId: string,
+  options?: { bypassCache?: boolean }
 ): Promise<SellerListingBillingSummary> {
+  if (!options?.bypassCache) {
+    const hit = sellerBillingCache.get(sellerId)
+    if (hit && hit.expiresAt > Date.now()) {
+      return hit.data
+    }
+  }
+
   const adminDb = getAdminDb()
 
   const [
@@ -153,7 +176,7 @@ export async function getSellerListingBillingSummary(
   const canPublishNextListing =
     nextListingCostNaira === 0 || walletBalanceNaira >= nextListingCostNaira
 
-  return {
+  const summary: SellerListingBillingSummary = {
     sellerId,
     tier,
     tierName: planDef.name,
@@ -174,6 +197,17 @@ export async function getSellerListingBillingSummary(
     canPublishNextListing,
     recentGiftEvents,
   }
+
+  if (sellerBillingCache.size >= BILLING_CACHE_MAX) {
+    const oldestKey = sellerBillingCache.keys().next().value
+    if (oldestKey) sellerBillingCache.delete(oldestKey)
+  }
+  sellerBillingCache.set(sellerId, {
+    data: summary,
+    expiresAt: Date.now() + BILLING_CACHE_TTL_MS,
+  })
+
+  return summary
 }
 
 export interface ListingChargeSettlement {
@@ -196,7 +230,7 @@ export async function checkListingPublishingEligibility(
   listingCount = 1
 ): Promise<ListingChargeSettlement> {
   const count = Math.max(1, Math.floor(listingCount))
-  const summary = await getSellerListingBillingSummary(sellerId)
+  const summary = await getSellerListingBillingSummary(sellerId, { bypassCache: true })
 
   if (summary.isAdminBypass || summary.extraListingFeeNaira === 0) {
     return {
@@ -253,7 +287,9 @@ export async function settleListingPublishingFee(params: {
   description: string
 }): Promise<ListingChargeSettlement> {
   const count = Math.max(1, Math.floor(params.listingCount))
-  const summary = await getSellerListingBillingSummary(params.sellerId)
+  const summary = await getSellerListingBillingSummary(params.sellerId, {
+    bypassCache: true,
+  })
 
   if (summary.isAdminBypass || summary.extraListingFeeNaira === 0) {
     return {
@@ -375,6 +411,8 @@ export async function settleListingPublishingFee(params: {
       },
     })
   }
+
+  invalidateSellerBillingCache(params.sellerId)
 
   return {
     ok: true,
