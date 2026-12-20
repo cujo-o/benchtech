@@ -4,11 +4,12 @@ import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { getAdminDb } from '@/lib/supabase/admin'
 import { restoreOrderInventoryStock } from '@/lib/inventory/stockSafety'
-import { getPlatformPolicyConfig } from '@/lib/platformSettings'
+import { applyTieredDeliverySettlement } from '@/lib/payments/tieredDeliverySettlement'
 
 /**
  * Buyer confirms physical receipt of the device upon in-person meetup or delivery.
- * Starts the official configurable buyer-protection window (Payment + Delivery Spec §15).
+ * Starts the 72-hour Buyer Protection window and applies the seller's official T1/T2/T3
+ * verified-delivery settlement rule atomically.
  */
 export async function confirmOrderDelivery(orderId: string) {
   const supabase = await createClient()
@@ -19,16 +20,13 @@ export async function confirmOrderDelivery(orderId: string) {
 
   const adminClient = getAdminDb()
 
-  const [{ data: order }, policy] = await Promise.all([
-    adminClient
-      .from('orders')
-      .select(
-        'id, buyer_id, seller_id, order_status, delivery_status, protection_days, seller_payout'
-      )
-      .eq('id', orderId)
-      .single(),
-    getPlatformPolicyConfig(),
-  ])
+  const { data: order } = await adminClient
+    .from('orders')
+    .select(
+      'id, buyer_id, seller_id, order_status, delivery_status, protection_days, seller_payout'
+    )
+    .eq('id', orderId)
+    .single()
 
   if (!order) return { success: false, error: 'Order not found' }
   if (order.buyer_id !== user.id) {
@@ -58,55 +56,16 @@ export async function confirmOrderDelivery(orderId: string) {
     }
   }
 
-  const verifiedAt = new Date()
-  const protectionDays = Number(
-    order.protection_days || policy.buyerProtectionDays || 3
-  )
-  const protectionEndsAt = new Date(
-    verifiedAt.getTime() + protectionDays * 24 * 60 * 60 * 1000
-  )
-
-  const { error } = await adminClient
-    .from('orders')
-    .update({
-      order_status: 'delivered',
-      delivery_status: 'verified',
-      delivered_at: verifiedAt.toISOString(),
-      delivery_verified_at: verifiedAt.toISOString(),
-      protection_days: protectionDays,
-      protection_ends_at: protectionEndsAt.toISOString(),
-      payout_status: 'on_hold',
-      updated_at: verifiedAt.toISOString(),
-    })
-    .eq('id', orderId)
-
-  if (error) return { success: false, error: error.message }
-
-  await adminClient.from('audit_events').insert([
-    {
-      actor_id: user.id,
-      action: 'DELIVERY_VERIFIED',
-      target_type: 'order',
-      target_id: orderId,
-      result: 'verified',
-      metadata: { confirmed_by: 'buyer', verified_at: verifiedAt.toISOString() },
-    },
-    {
-      actor_id: user.id,
-      action: 'BUYER_PROTECTION_STARTED',
-      target_type: 'order',
-      target_id: orderId,
-      result: 'active',
-      metadata: {
-        protection_days: protectionDays,
-        protection_ends_at: protectionEndsAt.toISOString(),
-      },
-    },
-  ])
+  await applyTieredDeliverySettlement({
+    orderId,
+    actorId: user.id,
+    verifiedBy: 'buyer_confirm',
+  })
 
   revalidatePath(`/orders/${orderId}`)
   revalidatePath('/orders')
   revalidatePath('/seller/wallet')
+  revalidatePath('/seller/payouts')
   revalidatePath('/seller/orders')
   return { success: true }
 }

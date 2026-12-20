@@ -9,7 +9,7 @@ import {
 } from '@/lib/supabase/admin'
 import { getPlatformPolicyConfig } from '@/lib/platformSettings'
 import { sendOrderStatusNotificationEmail } from '@/lib/notifications/orderEmail'
-import { computeSellerReputation } from '@/lib/reputation/engine'
+import { applyTieredDeliverySettlement } from '@/lib/payments/tieredDeliverySettlement'
 
 async function getAuthedContext() {
   const supabase = await createClient()
@@ -567,14 +567,6 @@ export async function verifyDeliveryHandoverAction(formData: FormData): Promise<
       }
     }
 
-    const now = new Date()
-    const protectionDays = Number(
-      order.protection_days || policy.buyerProtectionDays || 3
-    )
-    const protectionEnds = new Date(
-      now.getTime() + protectionDays * 24 * 60 * 60 * 1000
-    ).toISOString()
-
     const delivererId = order.courier_id || user.id
     const delivererName =
       order.courier_name ||
@@ -582,7 +574,6 @@ export async function verifyDeliveryHandoverAction(formData: FormData): Promise<
       profile?.business_name ||
       'Authorized Deliverer'
     const delivererPhone = order.courier_phone || profile?.phone || null
-    const deliveryRef = `DL-${orderId.replace(/-/g, '').slice(0, 6).toUpperCase()}`
 
     // Compute Delivery Partner Earning (Spec §22, §23 & FINAL BUSINESS RULE: decoupled from seller payout!)
     const checkoutMeta = (checkoutEvent?.metadata || {}) as Record<string, unknown>
@@ -596,155 +587,25 @@ export async function verifyDeliveryHandoverAction(formData: FormData): Promise<
         ? Math.round((deliveryFee * policy.deliveryPartnerSplitPercent) / 100)
         : 0)
 
-    // Official T1 / T2 / T3 Seller Settlement Tier Evaluation (NO T0, NO rolling reserves)
-    const sellerRep = order.seller_id
-      ? await computeSellerReputation(order.seller_id).catch(() => null)
-      : null
-    const sellerTier = sellerRep?.tier || 'T1'
-    const immediatePct = sellerRep?.tierDef.immediatePercent ?? 0 // T1: 0%, T2: 50%, T3: 100%
-    const totalSellerPayout = Math.max(0, Number(order.seller_payout || 0))
-    const immediateReleaseAmount = Math.round((totalSellerPayout * immediatePct) / 100)
-    const heldRemainingAmount = Math.max(0, totalSellerPayout - immediateReleaseAmount)
-    const nextPayoutStatus = immediatePct >= 100 ? 'paid' : 'on_hold'
+    const settlement = await applyTieredDeliverySettlement({
+      orderId,
+      actorId: user.id,
+      verifiedBy: isAdminOverride ? 'admin_override' : 'courier_otp',
+      courierId: delivererId,
+      courierName: delivererName,
+      courierPhone: delivererPhone,
+      deliveryPhotoUrl: deliveryPhotoUrl || null,
+      recipientSignature: recipientSignature || null,
+      otpVerified: isValidOtp,
+      proofMethod: isAdminOverride ? 'admin_override' : policy.approvedProofMethod,
+      partnerEarning,
+      deliveryFee,
+      splitPercent: policy.deliveryPartnerSplitPercent,
+    })
 
-    await adminDb
-      .from('orders')
-      .update({
-        delivery_status: 'verified',
-        order_status: 'delivered',
-        payout_status: nextPayoutStatus,
-        early_payout_eligible: immediatePct > 0,
-        early_payout_claimed: immediatePct > 0,
-        early_payout_percentage: immediatePct,
-        delivered_at: now.toISOString(),
-        delivery_verified_at: now.toISOString(),
-        protection_days: protectionDays,
-        protection_ends_at: protectionEnds,
-        courier_id: delivererId,
-        courier_name: delivererName,
-        courier_phone: delivererPhone,
-        updated_at: now.toISOString(),
-      })
-      .eq('id', orderId)
-
-    // Credit immediate T2 (50%) or T3 (100%) seller release & refresh cached trust_score
-    if (order.seller_id) {
-      const { data: sellerProf } = await adminDb
-        .from('profiles')
-        .select('available_payout')
-        .eq('id', order.seller_id)
-        .maybeSingle()
-
-      const profUpdates: Record<string, unknown> = {
-        updated_at: now.toISOString(),
-      }
-      if (sellerRep) {
-        profUpdates.trust_score = sellerRep.score
-      }
-      if (immediateReleaseAmount > 0) {
-        profUpdates.available_payout =
-          Number(sellerProf?.available_payout || 0) + immediateReleaseAmount
-      }
-      await adminDb.from('profiles').update(profUpdates).eq('id', order.seller_id)
+    if (settlement.alreadyVerified) {
+      return { error: 'Delivery proof has already been verified for this order.' }
     }
-
-    // Standardized Spec §26 event sequence + Delivery Partner Payable Earning + T2/T3 settlement audit
-    await adminDb.from('audit_events').insert([
-      {
-        actor_id: user.id,
-        action: 'DELIVERY_PROOF_SUBMITTED',
-        target_type: 'order',
-        target_id: orderId,
-        result: 'submitted',
-        metadata: {
-          delivery_ref: deliveryRef,
-          proof_method: isAdminOverride ? 'admin_override' : policy.approvedProofMethod,
-          otp_verified: isValidOtp,
-          delivery_photo_url: deliveryPhotoUrl || null,
-          recipient_signature: recipientSignature || null,
-          courier_name: delivererName,
-          submitted_at: now.toISOString(),
-        },
-      },
-      {
-        actor_id: user.id,
-        action: 'courier_verified_delivery_handover',
-        target_type: 'order',
-        target_id: orderId,
-        result: 'verified',
-        metadata: {
-          event: 'DELIVERY_VERIFIED',
-          delivery_ref: deliveryRef,
-          courier_id: delivererId,
-          courier_name: delivererName,
-          courier_phone: delivererPhone,
-          delivery_photo_url: deliveryPhotoUrl || null,
-          recipient_signature: recipientSignature || null,
-          protection_days: protectionDays,
-          protection_ends_at: protectionEnds,
-          seller_tier: sellerTier,
-          immediate_release_percent: immediatePct,
-          immediate_release_amount: immediateReleaseAmount,
-          held_remaining_amount: heldRemainingAmount,
-        },
-      },
-      {
-        actor_id: user.id,
-        action: 'BUYER_PROTECTION_STARTED',
-        target_type: 'order',
-        target_id: orderId,
-        result: 'active',
-        metadata: {
-          protection_days: protectionDays,
-          protection_ends_at: protectionEnds,
-        },
-      },
-      ...(immediateReleaseAmount > 0 && order.seller_id
-        ? [
-            {
-              actor_id: order.seller_id,
-              action:
-                immediatePct >= 100
-                  ? 'tier_immediate_payout_released'
-                  : 'tier_partial_payout_released',
-              target_type: 'order',
-              target_id: orderId,
-              result: immediatePct >= 100 ? 'paid' : 'partial_50_paid',
-              metadata: {
-                order_number: order.order_number,
-                seller_tier: sellerTier,
-                immediate_percent: immediatePct,
-                immediate_amount: immediateReleaseAmount,
-                held_remaining_amount: heldRemainingAmount,
-                released_at: now.toISOString(),
-              },
-            },
-          ]
-        : []),
-      ...(partnerEarning > 0
-        ? [
-            {
-              actor_id: delivererId,
-              action: 'delivery_partner_earning_payable',
-              target_type: 'delivery_earning',
-              target_id: orderId,
-              result: 'payable',
-              metadata: {
-                order_id: orderId,
-                order_number: order.order_number,
-                delivery_ref: deliveryRef,
-                courier_id: delivererId,
-                courier_name: delivererName,
-                delivery_fee_total: deliveryFee,
-                split_percent: policy.deliveryPartnerSplitPercent,
-                earning_amount: partnerEarning,
-                decoupled_from_buyer_protection: true,
-                earned_at: now.toISOString(),
-              },
-            },
-          ]
-        : []),
-    ])
 
     revalidatePath('/delivery')
     revalidatePath('/admin/deliveries')
@@ -752,62 +613,10 @@ export async function verifyDeliveryHandoverAction(formData: FormData): Promise<
     revalidatePath(`/admin/orders/${orderId}`)
     revalidatePath('/admin/payouts')
     revalidatePath('/seller/orders')
+    revalidatePath('/seller/wallet')
+    revalidatePath('/seller/payouts')
     revalidatePath('/orders')
     revalidatePath(`/orders/${orderId}`)
-
-    const orderRef = order.order_number || `SB-${orderId.slice(0, 8).toUpperCase()}`
-    const protectionHours = protectionDays * 24
-
-    await Promise.all([
-      order.buyer_id
-        ? sendOrderStatusNotificationEmail({
-            recipientUserId: order.buyer_id,
-            orderId,
-            orderNumber: orderRef,
-            event: 'delivery_verified_buyer',
-            subject: `Delivery Verified for Order ${orderRef} — ${protectionHours}-Hour Protection Active`,
-            headline: 'Delivery Handover Verified',
-            summary: `Your delivery handover has been confirmed. Your ${protectionHours}-hour Buyer Protection inspection window is now active—verify all hardware specs and open a dispute before it closes if anything does not match.`,
-            ctaPath: `/orders/${orderId}`,
-            ctaLabel: 'View Order & Protection Window',
-            details: [
-              { label: 'Protection Window', value: `${protectionHours} hours` },
-              {
-                label: 'Window Closes',
-                value: new Date(protectionEnds).toLocaleString('en-NG'),
-              },
-            ],
-          })
-        : Promise.resolve(),
-      order.seller_id
-        ? sendOrderStatusNotificationEmail({
-            recipientUserId: order.seller_id,
-            orderId,
-            orderNumber: orderRef,
-            event: 'delivery_verified_seller',
-            subject:
-              immediatePct >= 100
-                ? `Handover Verified (${sellerTier}) — ₦${immediateReleaseAmount.toLocaleString()} Released`
-                : immediatePct === 50
-                ? `Handover Verified (${sellerTier}) — 50% Released, 50% in ${protectionHours}h Hold`
-                : `Handover Verified (${sellerTier}) — ${protectionHours}h Buyer Protection Hold Started`,
-            headline: 'Buyer Handover Confirmed',
-            summary:
-              immediatePct >= 100
-                ? `The buyer verified delivery of order ${orderRef}. As a ${sellerRep?.tierDef.fullLabel || 'T3 – Trusted Seller'}, 100% (₦${immediateReleaseAmount.toLocaleString()}) has been credited to your Seller Wallet. Note: the buyer's ${protectionHours}-hour Buyer Protection period remains active.`
-                : immediatePct === 50
-                ? `The buyer verified delivery of order ${orderRef}. As a ${sellerRep?.tierDef.fullLabel || 'T2 – Established Seller'}, 50% (₦${immediateReleaseAmount.toLocaleString()}) is immediately available in your Seller Wallet and the remaining 50% (₦${heldRemainingAmount.toLocaleString()}) releases after the ${protectionHours}-hour Buyer Protection window.`
-                : `The buyer verified delivery of order ${orderRef}. Under ${sellerRep?.tierDef.fullLabel || 'T1 – Developing Seller'} settlement, 100% of net proceeds remain in the ${protectionHours}-hour Buyer Protection Hold and release automatically once the window closes without a dispute.`,
-            ctaPath: '/seller/payouts',
-            ctaLabel: 'Track Payout Schedule',
-            details: [
-              { label: 'Seller Tier', value: sellerRep?.tierDef.fullLabel || 'T1 – Developing Seller' },
-              { label: 'Released Now', value: `₦${immediateReleaseAmount.toLocaleString()} (${immediatePct}%)` },
-              { label: 'In 72h Hold', value: `₦${heldRemainingAmount.toLocaleString()} (${100 - immediatePct}%)` },
-            ],
-          })
-        : Promise.resolve(),
-    ])
 
     return { success: true, partnerEarning }
   } catch (err: unknown) {

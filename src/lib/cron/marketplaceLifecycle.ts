@@ -1,6 +1,7 @@
 import { getAdminDb } from '@/lib/supabase/admin'
 import { sendOrderStatusNotificationEmail } from '@/lib/notifications/orderEmail'
 import { notifyAdminsOfOperationalAlert } from '@/lib/notifications/adminEmail'
+import { offsetPendingSellerClawbacks } from '@/lib/payments/tieredDeliverySettlement'
 
 export interface LifecycleMaintenanceResult {
   maturedPayoutsReleased: number
@@ -95,20 +96,32 @@ export async function runMarketplaceLifecycleMaintenance(): Promise<LifecycleMai
       const alreadyReleasedAmount = Math.round((fullPayout * alreadyReleasedPct) / 100)
       const payoutAmount = Math.max(0, fullPayout - alreadyReleasedAmount)
       if (payoutAmount > 0 && claimed.seller_id) {
-        const { data: sellerProf } = await adminDb
-          .from('profiles')
-          .select('available_payout')
-          .eq('id', claimed.seller_id)
-          .maybeSingle()
+        const orderRefForOffset =
+          claimed.order_number || `SB-${claimed.id.slice(0, 8).toUpperCase()}`
+        const { netCreditAmount } = await offsetPendingSellerClawbacks({
+          sellerId: claimed.seller_id,
+          grossCreditAmount: payoutAmount,
+          sourceOrderId: claimed.id,
+          sourceOrderNumber: orderRefForOffset,
+          actorId: claimed.seller_id,
+        })
 
-        const nextBalance = Number(sellerProf?.available_payout || 0) + payoutAmount
-        await adminDb
-          .from('profiles')
-          .update({
-            available_payout: nextBalance,
-            updated_at: nowIso,
-          })
-          .eq('id', claimed.seller_id)
+        if (netCreditAmount > 0) {
+          const { data: sellerProf } = await adminDb
+            .from('profiles')
+            .select('available_payout')
+            .eq('id', claimed.seller_id)
+            .maybeSingle()
+
+          const nextBalance = Number(sellerProf?.available_payout || 0) + netCreditAmount
+          await adminDb
+            .from('profiles')
+            .update({
+              available_payout: nextBalance,
+              updated_at: nowIso,
+            })
+            .eq('id', claimed.seller_id)
+        }
       }
 
       await adminDb.from('audit_events').insert([

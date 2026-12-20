@@ -5,7 +5,6 @@ import { getAdminDb } from '@/lib/supabase/admin'
 import { resolveOrderItemsForOrder } from '@/lib/orders/resolveOrderItems'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { EarlyPayoutModal } from '@/app/seller/payouts/EarlyPayoutModal'
 import { DispatchModal } from './DispatchModal'
 import { OrderLifecycleControls } from './OrderLifecycleControls'
 import { respondToBuyingRequestAction } from '@/app/seller/proActions'
@@ -558,19 +557,6 @@ export default async function SellerOrdersPage({
                           />
                           <DispatchModal order={order} />
                         </>
-                      )}
-
-                      {isDelivered && (
-                        <EarlyPayoutModal
-                          order={{
-                            id: order.id,
-                            order_number: order.order_number,
-                            seller_payout: Number(order.seller_payout || 0),
-                            delivery_status: order.delivery_status,
-                            dispute_status: order.dispute_status,
-                            early_payout_claimed: order.early_payout_claimed,
-                          }}
-                        />
                       )}
 
                       {dispute && (

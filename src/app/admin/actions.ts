@@ -6,6 +6,10 @@ import { getAdminDb } from '@/lib/supabase/admin'
 import { restoreOrderInventoryStock } from '@/lib/inventory/stockSafety'
 import { getPlatformPolicyConfig } from '@/lib/platformSettings'
 import { sendOrderStatusNotificationEmail } from '@/lib/notifications/orderEmail'
+import {
+  applyTieredDeliverySettlement,
+  offsetPendingSellerClawbacks,
+} from '@/lib/payments/tieredDeliverySettlement'
 
 async function requireAdmin() {
   const supabase = await createClient()
@@ -43,16 +47,10 @@ export async function adminVerifyOrderDelivery(
   deliveredByName?: string
 ): Promise<void> {
   const { user, profile, adminDb } = await requireAdmin()
-  const policy = await getPlatformPolicyConfig()
-  const now = new Date()
-  const protectionDays = policy.buyerProtectionDays || 3
-  const protectionEnds = new Date(
-    now.getTime() + protectionDays * 24 * 60 * 60 * 1000
-  ).toISOString()
 
   const { data: existingOrder } = await adminDb
     .from('orders')
-    .select('courier_id, courier_name')
+    .select('courier_id, courier_name, courier_phone')
     .eq('id', orderId)
     .maybeSingle()
 
@@ -63,32 +61,21 @@ export async function adminVerifyOrderDelivery(
     profile?.business_name ||
     'Admin Verified'
 
-  await adminDb
-    .from('orders')
-    .update({
-      delivery_status: 'verified',
-      order_status: 'delivered',
-      payout_status: 'on_hold',
-      courier_id: existingOrder?.courier_id || user.id,
-      courier_name: finalCourierName,
-      delivered_at: now.toISOString(),
-      protection_ends_at: protectionEnds,
-      updated_at: now.toISOString(),
-    })
-    .eq('id', orderId)
-
-  await adminDb.from('audit_events').insert({
-    actor_id: user.id,
-    action: 'admin_verified_order_delivery',
-    target_type: 'order',
-    target_id: orderId,
-    result: 'verified',
-    metadata: { delivered_by: finalCourierName },
+  await applyTieredDeliverySettlement({
+    orderId,
+    actorId: user.id,
+    verifiedBy: 'admin_override',
+    courierId: existingOrder?.courier_id || user.id,
+    courierName: finalCourierName,
+    courierPhone: existingOrder?.courier_phone || null,
   })
 
   revalidatePath('/admin/orders')
   revalidatePath('/admin/deliveries')
   revalidatePath('/delivery')
+  revalidatePath('/seller/wallet')
+  revalidatePath('/seller/payouts')
+  revalidatePath('/seller/orders')
   revalidatePath('/admin')
 }
 
@@ -161,21 +148,34 @@ export async function adminReleaseOrderPayout(orderId: string): Promise<void> {
     fullPayout - Math.round((fullPayout * alreadyReleasedPct) / 100)
   )
 
-  const { data: sellerProfile } = await adminDb
-    .from('profiles')
-    .select('available_payout')
-    .eq('id', order.seller_id)
-    .maybeSingle()
+  const { netCreditAmount, totalOffsetApplied } =
+    payoutAmount > 0 && order.seller_id
+      ? await offsetPendingSellerClawbacks({
+          sellerId: order.seller_id,
+          grossCreditAmount: payoutAmount,
+          sourceOrderId: orderId,
+          sourceOrderNumber: order.order_number || orderId.slice(0, 8),
+          actorId: user.id,
+        })
+      : { netCreditAmount: payoutAmount, totalOffsetApplied: 0 }
 
-  const updatedBalance = Number(sellerProfile?.available_payout || 0) + payoutAmount
+  if (netCreditAmount > 0 && order.seller_id) {
+    const { data: sellerProfile } = await adminDb
+      .from('profiles')
+      .select('available_payout')
+      .eq('id', order.seller_id)
+      .maybeSingle()
 
-  await adminDb
-    .from('profiles')
-    .update({
-      available_payout: updatedBalance,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', order.seller_id)
+    const updatedBalance = Number(sellerProfile?.available_payout || 0) + netCreditAmount
+
+    await adminDb
+      .from('profiles')
+      .update({
+        available_payout: updatedBalance,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', order.seller_id)
+  }
 
   await adminDb
     .from('orders')
@@ -193,7 +193,12 @@ export async function adminReleaseOrderPayout(orderId: string): Promise<void> {
     target_type: 'order',
     target_id: orderId,
     result: 'paid',
-    metadata: { amount: payoutAmount, seller_id: order.seller_id },
+    metadata: {
+      amount: payoutAmount,
+      clawback_offset_applied: totalOffsetApplied,
+      net_credited_to_wallet: netCreditAmount,
+      seller_id: order.seller_id,
+    },
   })
 
   revalidatePath('/admin/orders')
@@ -209,13 +214,22 @@ export async function adminRefundOrder(orderId: string): Promise<void> {
   const { data: order } = await adminDb
     .from('orders')
     .select(
-      'id, order_number, buyer_id, seller_id, total_amount, amount, seller_payout, payout_status, payment_reference'
+      'id, order_number, buyer_id, seller_id, total_amount, amount, seller_payout, payout_status, early_payout_claimed, early_payout_percentage, payment_reference'
     )
     .eq('id', orderId)
     .maybeSingle()
 
   const refundAmount = Number(order?.total_amount || order?.amount || 0)
-  const wasPayoutAlreadySettled = order?.payout_status === 'paid'
+  const fullSellerPayout = Math.max(0, Number(order?.seller_payout || refundAmount))
+  // Bug #2 fix: Recover BOTH full post-payout releases (T3 / completed) AND partial T2 (50%) early releases!
+  const releasedPct =
+    order?.payout_status === 'paid'
+      ? 100
+      : order?.early_payout_claimed
+      ? Math.min(100, Math.max(0, Number(order?.early_payout_percentage || 0)))
+      : 0
+  const alreadyReleasedAmount = Math.round((fullSellerPayout * releasedPct) / 100)
+  const wasPayoutAlreadySettled = alreadyReleasedAmount > 0
 
   await adminDb
     .from('orders')
@@ -230,88 +244,86 @@ export async function adminRefundOrder(orderId: string): Promise<void> {
   let postPayoutRecovery:
     | {
         clawbackAmount: number
+        releasedPercent: number
         offsetFromAvailable: number
         remainingRecoveryOwed: number
       }
     | null = null
 
   if (order) {
-    // Scenario #15: Refund / chargeback after seller payout was already settled
-    if (wasPayoutAlreadySettled && order.seller_id) {
-      const clawbackAmount = Math.max(
+    // Scenario #15 & T2/T3 Early Release Clawback: Refund / chargeback after partial (50%) or full (100%) seller release
+    if (alreadyReleasedAmount > 0 && order.seller_id) {
+      const clawbackAmount = alreadyReleasedAmount
+      const { data: sellerProf } = await adminDb
+        .from('profiles')
+        .select('available_payout')
+        .eq('id', order.seller_id)
+        .maybeSingle()
+
+      const currentAvailable = Math.max(
         0,
-        Number(order.seller_payout || refundAmount)
+        Number(sellerProf?.available_payout || 0)
       )
-      if (clawbackAmount > 0) {
-        const { data: sellerProf } = await adminDb
+      const offsetFromAvailable = Math.min(currentAvailable, clawbackAmount)
+      const remainingRecoveryOwed = Math.max(
+        0,
+        clawbackAmount - offsetFromAvailable
+      )
+
+      if (offsetFromAvailable > 0) {
+        await adminDb
           .from('profiles')
-          .select('available_payout')
-          .eq('id', order.seller_id)
-          .maybeSingle()
-
-        const currentAvailable = Math.max(
-          0,
-          Number(sellerProf?.available_payout || 0)
-        )
-        const offsetFromAvailable = Math.min(currentAvailable, clawbackAmount)
-        const remainingRecoveryOwed = Math.max(
-          0,
-          clawbackAmount - offsetFromAvailable
-        )
-
-        if (offsetFromAvailable > 0) {
-          await adminDb
-            .from('profiles')
-            .update({
-              available_payout: currentAvailable - offsetFromAvailable,
-              updated_at: now,
-            })
-            .eq('id', order.seller_id)
-        }
-
-        postPayoutRecovery = {
-          clawbackAmount,
-          offsetFromAvailable,
-          remainingRecoveryOwed,
-        }
-
-        await adminDb.from('audit_events').insert({
-          actor_id: user.id,
-          action: 'post_payout_refund_clawback',
-          target_type: 'order',
-          target_id: orderId,
-          result: remainingRecoveryOwed > 0 ? 'recovery_pending' : 'offset_recovered',
-          metadata: {
-            order_number: order.order_number || orderId,
-            seller_id: order.seller_id,
-            clawback_amount: clawbackAmount,
-            offset_from_available: offsetFromAvailable,
-            remaining_recovery_owed: remainingRecoveryOwed,
-            recorded_at: now,
-          },
-        })
-
-        try {
-          await adminDb.from('support_tickets').insert({
-            ticket_number: `CB-${Date.now().toString(36).toUpperCase().slice(-6)}`,
-            user_id: order.seller_id,
-            order_id: orderId,
-            category: 'orders_payments',
-            queue: 'payments_disputes',
-            priority: 'P1',
-            status: 'open',
-            subject: `Post-Payout Refund / Clawback Recovery: ${order.order_number || orderId.slice(0, 8)}`,
-            summary: `Order was refunded after seller payout settlement. Clawback target: ₦${clawbackAmount.toLocaleString()} (₦${offsetFromAvailable.toLocaleString()} offset from available balance; ₦${remainingRecoveryOwed.toLocaleString()} remaining recovery owed).`,
-            next_action:
-              remainingRecoveryOwed > 0
-                ? 'Hold next seller settlement or collect balance recovery.'
-                : 'Full clawback recovered from available seller wallet balance.',
-            escalated_to_human: true,
-            created_at: now,
+          .update({
+            available_payout: currentAvailable - offsetFromAvailable,
             updated_at: now,
           })
-        } catch {}
+          .eq('id', order.seller_id)
       }
+
+      postPayoutRecovery = {
+        clawbackAmount,
+        releasedPercent: releasedPct,
+        offsetFromAvailable,
+        remainingRecoveryOwed,
+      }
+
+      await adminDb.from('audit_events').insert({
+        actor_id: user.id,
+        action: 'post_payout_refund_clawback',
+        target_type: 'order',
+        target_id: orderId,
+        result: remainingRecoveryOwed > 0 ? 'recovery_pending' : 'offset_recovered',
+        metadata: {
+          order_number: order.order_number || orderId,
+          seller_id: order.seller_id,
+          released_percent: releasedPct,
+          clawback_amount: clawbackAmount,
+          offset_from_available: offsetFromAvailable,
+          remaining_recovery_owed: remainingRecoveryOwed,
+          recorded_at: now,
+        },
+      })
+
+      try {
+        await adminDb.from('support_tickets').insert({
+          ticket_number: `CB-${Date.now().toString(36).toUpperCase().slice(-6)}`,
+          user_id: order.seller_id,
+          order_id: orderId,
+          category: 'orders_payments',
+          queue: 'payments_disputes',
+          priority: 'P1',
+          status: 'open',
+          subject: `Post-Payout Refund / Clawback Recovery (${releasedPct}%): ${order.order_number || orderId.slice(0, 8)}`,
+          summary: `Order was refunded after ${releasedPct}% seller payout release. Clawback target: ₦${clawbackAmount.toLocaleString()} (₦${offsetFromAvailable.toLocaleString()} offset from available balance; ₦${remainingRecoveryOwed.toLocaleString()} remaining recovery owed—will auto-offset from next settlement).`,
+          next_action:
+            remainingRecoveryOwed > 0
+              ? 'Remaining recovery will auto-offset from next seller settlement; review before approving withdrawals.'
+              : 'Full clawback recovered from available seller wallet balance.',
+          escalated_to_human: true,
+          created_at: now,
+          updated_at: now,
+        })
+      } catch {}
     }
 
     try {

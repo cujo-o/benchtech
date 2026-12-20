@@ -4,7 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Wallet, Calendar } from 'lucide-react'
-import { EarlyPayoutModal } from './EarlyPayoutModal'
+import { computeSellerReputation } from '@/lib/reputation/engine'
 import {
   PayoutDetailModal,
   PayoutStatementCsvButton,
@@ -21,13 +21,14 @@ export default async function SellerPayoutSchedulePage() {
 
   if (!user) redirect('/login?next=/seller/payouts')
 
-  const [{ data: profile }, { data: orders }] = await Promise.all([
+  const [{ data: profile }, { data: orders }, sellerRep] = await Promise.all([
     supabase.from('profiles').select('*').eq('id', user.id).single(),
     supabase
       .from('orders')
       .select('*')
       .eq('seller_id', user.id)
       .order('created_at', { ascending: false }),
+    computeSellerReputation(user.id),
   ])
 
   const allOrders = orders || []
@@ -68,14 +69,24 @@ export default async function SellerPayoutSchedulePage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl sm:text-2xl font-black">Payout Schedule</h1>
-            <Badge className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-bold">
-              Payout Hold Status
-            </Badge>
+            <Link href="/seller/reputation">
+              <Badge
+                className={`text-[10px] font-bold cursor-pointer ${
+                  sellerRep.tier === 'T3'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                    : sellerRep.tier === 'T2'
+                    ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                {sellerRep.tierDef.fullLabel}
+              </Badge>
+            </Link>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Inspect per-order proceeds, 72-hour protection hold dates, dispute holds, and downloadable payout statements.
+            {sellerRep.tierDef.settlementSummary} Inspect per-order proceeds, hold dates, dispute holds, and downloadable statements.
           </p>
         </div>
 
@@ -184,12 +195,6 @@ export default async function SellerPayoutSchedulePage() {
                       <td className="py-3.5 pl-4 text-right">
                         <div className="inline-flex items-center gap-1.5">
                           <PayoutDetailModal order={o} />
-                          {o.payout_status === 'on_hold' &&
-                            o.delivery_status === 'verified' &&
-                            !o.early_payout_claimed &&
-                            (!o.dispute_status || o.dispute_status === 'none') && (
-                              <EarlyPayoutModal order={o} />
-                            )}
                         </div>
                       </td>
                     </tr>
