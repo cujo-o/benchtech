@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { getAdminDb } from '@/lib/supabase/admin'
+import { invalidateSellerReputationCache } from '@/lib/reputation/engine'
 
 function getAdminClient() {
   return getAdminDb()
@@ -73,6 +74,8 @@ export async function approveSellerVerificationAction(sellerId: string) {
     result: 'verified',
   })
 
+  invalidateSellerReputationCache(sellerId)
+
   revalidatePath('/admin/verifications')
   revalidatePath('/sellers')
   revalidatePath(`/sellers/${sellerId}`)
@@ -114,7 +117,11 @@ export async function requestSellerActionAction(sellerId: string, note: string) 
     metadata: { note },
   })
 
+  invalidateSellerReputationCache(sellerId)
+
   revalidatePath('/admin/verifications')
+  revalidatePath('/sellers')
+  revalidatePath(`/sellers/${sellerId}`)
   return { ok: true }
 }
 
@@ -153,6 +160,10 @@ export async function rejectSellerVerificationAction(sellerId: string, reason: s
     metadata: { reason },
   })
 
+  invalidateSellerReputationCache(sellerId)
+
   revalidatePath('/admin/verifications')
+  revalidatePath('/sellers')
+  revalidatePath(`/sellers/${sellerId}`)
   return { ok: true }
 }

@@ -11,6 +11,7 @@ import {
   PREDEFINED_ROLES,
   type TeamPermissionKey,
 } from '@/lib/seller/proConstants'
+import { invalidateSellerReputationCache } from '@/lib/reputation/engine'
 
 export type { TeamPermissionKey }
 
@@ -949,7 +950,11 @@ export async function replyToSellerReviewAction(input: {
       },
     })
 
+    invalidateSellerReputationCache(storeOwnerId)
+
     revalidatePath('/seller/reviews')
+    revalidatePath(`/sellers/${storeOwnerId}`)
+    revalidatePath('/sellers')
     return { success: true }
   } catch (err: unknown) {
     return { error: err instanceof Error ? err.message : 'Could not publish reply.' }

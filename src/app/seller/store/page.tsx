@@ -3,7 +3,10 @@ import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { getAdminDb } from '@/lib/supabase/admin'
-import { computeSellerReputation } from '@/lib/reputation/engine'
+import {
+  computeSellerReputation,
+  invalidateSellerReputationCache,
+} from '@/lib/reputation/engine'
 import {
   GENERAL_OPERATING_AREAS,
   SELLER_SPECIALISATIONS,
@@ -140,6 +143,8 @@ export default async function SellerStorePage() {
         updated_at: now,
       },
     })
+
+    invalidateSellerReputationCache(authUser.id)
 
     revalidatePath('/seller/store')
     revalidatePath('/seller/dashboard')

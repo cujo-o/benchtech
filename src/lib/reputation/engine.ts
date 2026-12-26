@@ -235,92 +235,42 @@ export function invalidateSellerReputationCache(sellerId?: string) {
   }
 }
 
+const SELLER_REPUTATION_AUDIT_ACTIONS = [
+  'SELLER_UNABLE_TO_FULFIL',
+  'seller_fulfilment_sla_breached',
+  'seller_replied_product_enquiry',
+  'seller_fulfilled_device_request',
+  'post_payout_refund_clawback',
+  'seller_storefront_profile',
+  'seller_tier_override',
+  'seller_tier_changed',
+  'admin_resolved_dispute',
+] as const
+
 /**
- * Computes a seller's full, data-backed Reputation Score (0–100), earned T1/T2/T3 Tier,
- * 7 performance pillars, verified reviews, tier progression checklist, and extended storefront metadata.
- *
- * Subscriptions (Pro/Pro Max), ad spend, and registration age NEVER grant higher tiers.
- * Uses a 45s bounded in-memory cache for fast storefront/dashboard reads; pass `{ bypassCache: true }`
- * on authoritative financial settlement paths.
+ * Single authoritative 7-pillar reputation & tier calculation shared by BOTH
+ * `computeSellerReputation(id)` (storefront, product page, Seller Hub) and
+ * `computeSellerReputationsBatch(ids)` (/sellers directory) so every screen
+ * always displays the exact same score, tier, rating, and verified sales count.
  */
-export async function computeSellerReputation(
-  sellerId: string,
-  options?: { bypassCache?: boolean }
-): Promise<SellerReputationReport> {
-  if (!options?.bypassCache) {
-    const hit = sellerReputationCache.get(sellerId)
-    if (hit && hit.expiresAt > Date.now()) {
-      return hit.data
-    }
-  }
-
-  const adminDb = getAdminDb()
-
-  const [
-    { data: profile },
-    { data: orders },
-    { data: disputes },
-    { data: enquiries },
-    { data: sellerAuditEvents },
-    { data: reviewAndReplyEvents },
-  ] = await Promise.all([
-    adminDb
-      .from('profiles')
-      .select(
-        'id, full_name, business_name, tech_trust_status, verification_state, district, bio, delivery_policy, pickup_policy, created_at, trust_score'
-      )
-      .eq('id', sellerId)
-      .maybeSingle(),
-    adminDb
-      .from('orders')
-      .select(
-        'id, order_number, created_at, delivered_at, delivery_status, order_status, payment_status, payout_status, dispute_status, product:products(title), buyer:profiles!orders_buyer_id_fkey(full_name)'
-      )
-      .eq('seller_id', sellerId)
-      .order('created_at', { ascending: false })
-      .limit(500),
-    adminDb
-      .from('disputes')
-      .select(
-        'id, order_id, reason, status, resolution, resolution_notes, created_at, resolved_at'
-      )
-      .eq('seller_id', sellerId)
-      .order('created_at', { ascending: false })
-      .limit(200),
-    adminDb
-      .from('enquiries')
-      .select('id, status, created_at')
-      .eq('seller_id', sellerId)
-      .limit(200),
-    adminDb
-      .from('audit_events')
-      .select('id, actor_id, action, target_id, result, metadata, created_at')
-      .or(`actor_id.eq.${sellerId},target_id.eq.${sellerId}`)
-      .in('action', [
-        'SELLER_UNABLE_TO_FULFIL',
-        'seller_fulfilment_sla_breached',
-        'seller_replied_product_enquiry',
-        'seller_fulfilled_device_request',
-        'post_payout_refund_clawback',
-        'seller_storefront_profile',
-        'seller_tier_override',
-        'seller_tier_changed',
-        'admin_resolved_dispute',
-      ])
-      .order('created_at', { ascending: false })
-      .limit(300),
-    adminDb
-      .from('audit_events')
-      .select('target_id, action, metadata, created_at')
-      .in('action', ['buyer_submitted_review', 'seller_review_reply'])
-      .order('created_at', { ascending: false })
-      .limit(300),
-  ])
-
-  const allOrders = orders || []
-  const allDisputes = disputes || []
-  const allEnquiries = enquiries || []
-  const auditList = sellerAuditEvents || []
+function buildSellerReputationReport(params: {
+  sellerId: string
+  profile: Record<string, any> | null | undefined
+  orders: Array<Record<string, any>>
+  disputes: Array<Record<string, any>>
+  enquiries: Array<Record<string, any>>
+  sellerAuditEvents: Array<Record<string, any>>
+  reviewAndReplyEvents: Array<Record<string, any>>
+}): SellerReputationReport {
+  const {
+    sellerId,
+    profile,
+    orders: allOrders,
+    disputes: allDisputes,
+    enquiries: allEnquiries,
+    sellerAuditEvents: auditList,
+    reviewAndReplyEvents,
+  } = params
 
   const isVerified = profile?.tech_trust_status === 'verified'
 
@@ -384,30 +334,45 @@ export async function computeSellerReputation(
         o.order_status !== 'cancelled')
   )
 
+  const sellerOrderIds = new Set(allOrders.map((o) => String(o.id)))
+  const sellerDisputeIds = new Set(allDisputes.map((d) => String(d.id)))
+
   const sellerCancelledEvents = auditList.filter(
     (e) => e.action === 'SELLER_UNABLE_TO_FULFIL' && e.actor_id === sellerId
   )
   const slaBreachEvents = auditList.filter(
-    (e) => e.action === 'seller_fulfilment_sla_breached'
+    (e) =>
+      e.action === 'seller_fulfilment_sla_breached' &&
+      (e.actor_id === sellerId ||
+        e.target_id === sellerId ||
+        sellerOrderIds.has(String(e.target_id || '')) ||
+        String((e.metadata as Record<string, unknown> | null)?.seller_id || '') === sellerId)
   )
   const unresolvedClawbacks = auditList.filter(
     (e) =>
       e.action === 'post_payout_refund_clawback' &&
-      e.result === 'recovery_pending'
+      e.result === 'recovery_pending' &&
+      (e.target_id === sellerId ||
+        sellerOrderIds.has(String(e.target_id || '')) ||
+        String((e.metadata as Record<string, unknown> | null)?.seller_id || '') === sellerId)
   )
 
   const disputeFaultMap = new Map<string, string>()
   for (const ev of auditList) {
-    if (ev.action === 'admin_resolved_dispute' && ev.target_id) {
+    if (
+      ev.action === 'admin_resolved_dispute' &&
+      ev.target_id &&
+      sellerDisputeIds.has(String(ev.target_id))
+    ) {
       const m = (ev.metadata || {}) as Record<string, unknown>
       if (m.fault_attribution) {
-        disputeFaultMap.set(ev.target_id, String(m.fault_attribution))
+        disputeFaultMap.set(String(ev.target_id), String(m.fault_attribution))
       }
     }
   }
 
   const confirmedFaultDisputes = allDisputes.filter((d) => {
-    const explicitFault = disputeFaultMap.get(d.id)
+    const explicitFault = disputeFaultMap.get(String(d.id))
     if (explicitFault === 'delivery_provider' || explicitFault === 'buyer') {
       return false
     }
@@ -427,7 +392,7 @@ export async function computeSellerReputation(
     )
   })
 
-  const sellerOrderMap = new Map(allOrders.map((o) => [o.id, o]))
+  const sellerOrderMap = new Map(allOrders.map((o) => [String(o.id), o]))
   const replyMap = new Map<string, string>()
   const reviewMap = new Map<
     string,
@@ -435,18 +400,16 @@ export async function computeSellerReputation(
   >()
 
   for (const ev of reviewAndReplyEvents || []) {
-    if (!ev.target_id || !sellerOrderMap.has(ev.target_id)) continue
+    const tid = ev.target_id ? String(ev.target_id) : ''
+    if (!tid || !sellerOrderMap.has(tid)) continue
     const m = (ev.metadata || {}) as Record<string, unknown>
-    if (ev.action === 'seller_review_reply' && !replyMap.has(ev.target_id)) {
-      replyMap.set(ev.target_id, String(m.replyText || ''))
-    } else if (
-      ev.action === 'buyer_submitted_review' &&
-      !reviewMap.has(ev.target_id)
-    ) {
-      reviewMap.set(ev.target_id, {
+    if (ev.action === 'seller_review_reply' && !replyMap.has(tid)) {
+      replyMap.set(tid, String(m.replyText || ''))
+    } else if (ev.action === 'buyer_submitted_review' && !reviewMap.has(tid)) {
+      reviewMap.set(tid, {
         rating: Math.max(1, Math.min(5, Number(m.rating || 5))),
         comment: String(m.comment || 'Verified purchase completed smoothly.'),
-        createdAt: ev.created_at,
+        createdAt: String(ev.created_at || new Date().toISOString()),
       })
     }
   }
@@ -558,18 +521,22 @@ export async function computeSellerReputation(
       ? 85
       : 70
 
-  // 6. Consistency Over Time (9%)
+  // 6. Consistency Over Time (9%) — monotonic so completing a first sale never drops score
+  const consistencyBase =
+    completedOrders === 0 ? (isVerified ? 55 : 40) : isVerified ? 58 : 45
   const consistencyScore = clamp(
-    Math.min(60, completedOrders * 2.5) +
-      Math.min(40, activeMonthsCount * 14) +
-      (completedOrders === 0 && isVerified ? 55 : 0)
+    Math.max(
+      consistencyBase,
+      Math.min(60, completedOrders * 2.5) + Math.min(40, activeMonthsCount * 14)
+    )
   )
 
   // 7. Responsiveness (8%)
   const enquiryRepliesCount = auditList.filter(
     (e) =>
-      e.action === 'seller_replied_product_enquiry' ||
-      e.action === 'seller_fulfilled_device_request'
+      e.actor_id === sellerId &&
+      (e.action === 'seller_replied_product_enquiry' ||
+        e.action === 'seller_fulfilled_device_request')
   ).length
   const totalEnquiriesCount = allEnquiries.length
   const repliedEnquiriesCount = allEnquiries.filter((e) => e.status !== 'new').length
@@ -876,14 +843,22 @@ export async function computeSellerReputation(
 
   const tierHistory: Array<{ date: string; event: string; detail: string }> = []
   for (const ev of auditList) {
-    if (ev.action === 'seller_tier_override' || ev.action === 'seller_tier_changed') {
+    if (
+      (ev.action === 'seller_tier_override' || ev.action === 'seller_tier_changed') &&
+      ev.target_id === sellerId
+    ) {
       const m = (ev.metadata || {}) as Record<string, unknown>
       tierHistory.push({
         date: ev.created_at,
         event: `Tier Updated to ${String(m.tier || ev.result || tier)}`,
         detail: String(m.reason || 'Periodic marketplace performance review.'),
       })
-    } else if (ev.action === 'post_payout_refund_clawback') {
+    } else if (
+      ev.action === 'post_payout_refund_clawback' &&
+      (ev.target_id === sellerId ||
+        sellerOrderIds.has(String(ev.target_id || '')) ||
+        String((ev.metadata as Record<string, unknown> | null)?.seller_id || '') === sellerId)
+    ) {
       const m = (ev.metadata || {}) as Record<string, unknown>
       tierHistory.push({
         date: ev.created_at,
@@ -901,7 +876,7 @@ export async function computeSellerReputation(
     })
   }
 
-  const report: SellerReputationReport = {
+  return {
     sellerId,
     score,
     hasSufficientHistory,
@@ -934,7 +909,9 @@ export async function computeSellerReputation(
     verifiedReviews,
     storefrontExtended,
   }
+}
 
+function storeReputationInCache(sellerId: string, report: SellerReputationReport) {
   if (sellerReputationCache.size >= REPUTATION_CACHE_MAX) {
     const oldestKey = sellerReputationCache.keys().next().value
     if (oldestKey) sellerReputationCache.delete(oldestKey)
@@ -943,12 +920,97 @@ export async function computeSellerReputation(
     data: report,
     expiresAt: Date.now() + REPUTATION_CACHE_TTL_MS,
   })
+}
 
+/**
+ * Computes a seller's full, data-backed Reputation Score (0–100), earned T1/T2/T3 Tier,
+ * 7 performance pillars, verified reviews, tier progression checklist, and extended storefront metadata.
+ *
+ * Subscriptions (Pro/Pro Max), ad spend, and registration age NEVER grant higher tiers.
+ * Uses a 45s bounded in-memory cache for fast storefront/dashboard reads; pass `{ bypassCache: true }`
+ * on authoritative financial settlement paths.
+ */
+export async function computeSellerReputation(
+  sellerId: string,
+  options?: { bypassCache?: boolean }
+): Promise<SellerReputationReport> {
+  if (!options?.bypassCache) {
+    const hit = sellerReputationCache.get(sellerId)
+    if (hit && hit.expiresAt > Date.now()) {
+      return hit.data
+    }
+  }
+
+  const adminDb = getAdminDb()
+
+  const [
+    { data: profile },
+    { data: orders },
+    { data: disputes },
+    { data: enquiries },
+    { data: sellerAuditEvents },
+    { data: reviewAndReplyEvents },
+  ] = await Promise.all([
+    adminDb
+      .from('profiles')
+      .select(
+        'id, full_name, business_name, tech_trust_status, verification_state, district, bio, delivery_policy, pickup_policy, created_at, trust_score'
+      )
+      .eq('id', sellerId)
+      .maybeSingle(),
+    adminDb
+      .from('orders')
+      .select(
+        'id, order_number, created_at, delivered_at, delivery_status, order_status, payment_status, payout_status, dispute_status, product:products(title), buyer:profiles!orders_buyer_id_fkey(full_name)'
+      )
+      .eq('seller_id', sellerId)
+      .order('created_at', { ascending: false })
+      .limit(500),
+    adminDb
+      .from('disputes')
+      .select(
+        'id, order_id, reason, status, resolution, resolution_notes, created_at, resolved_at'
+      )
+      .eq('seller_id', sellerId)
+      .order('created_at', { ascending: false })
+      .limit(200),
+    adminDb
+      .from('enquiries')
+      .select('id, status, created_at')
+      .eq('seller_id', sellerId)
+      .limit(200),
+    adminDb
+      .from('audit_events')
+      .select('id, actor_id, action, target_id, result, metadata, created_at')
+      .in('action', [...SELLER_REPUTATION_AUDIT_ACTIONS])
+      .order('created_at', { ascending: false })
+      .limit(1000),
+    adminDb
+      .from('audit_events')
+      .select('target_id, action, metadata, created_at')
+      .in('action', ['buyer_submitted_review', 'seller_review_reply'])
+      .order('created_at', { ascending: false })
+      .limit(1000),
+  ])
+
+  const report = buildSellerReputationReport({
+    sellerId,
+    profile,
+    orders: orders || [],
+    disputes: disputes || [],
+    enquiries: enquiries || [],
+    sellerAuditEvents: sellerAuditEvents || [],
+    reviewAndReplyEvents: reviewAndReplyEvents || [],
+  })
+
+  storeReputationInCache(sellerId, report)
   return report
 }
 
 /**
- * Lightweight batch computation for directory listings (/sellers) without N+1 queries.
+ * Batched computation for directory listings (/sellers) without N+1 queries.
+ * Runs the EXACT SAME 7-pillar `buildSellerReputationReport` formula as `computeSellerReputation`
+ * and warms the per-seller cache so entering any storefront displays the identical score & tier.
  */
 export async function computeSellerReputationsBatch(
   sellerIds: string[]
@@ -982,56 +1044,94 @@ export async function computeSellerReputationsBatch(
       generalArea: string
     }
   >()
-  if (sellerIds.length === 0) return result
+  const uniqueIds = Array.from(new Set(sellerIds.filter(Boolean)))
+  if (uniqueIds.length === 0) return result
+
+  const now = Date.now()
+  const missingIds: string[] = []
+
+  for (const sid of uniqueIds) {
+    const hit = sellerReputationCache.get(sid)
+    if (hit && hit.expiresAt > now) {
+      const r = hit.data
+      result.set(sid, {
+        score: r.score,
+        tier: r.tier,
+        tierLabel: r.tierDef.fullLabel,
+        completedOrders: r.completedOrders,
+        hasSufficientHistory: r.hasSufficientHistory,
+        averageRating: r.averageRating,
+        verifiedReviewCount: r.verifiedReviewCount,
+        specialisations: r.storefrontExtended.specialisations,
+        generalArea: r.storefrontExtended.generalArea,
+      })
+    } else {
+      missingIds.push(sid)
+    }
+  }
+
+  if (missingIds.length === 0) return result
 
   const adminDb = getAdminDb()
   const [
     { data: profiles },
     { data: orders },
     { data: disputes },
-    { data: storefrontEvents },
-    { data: reviewEvents },
+    { data: enquiries },
+    { data: sellerAuditEvents },
+    { data: reviewAndReplyEvents },
   ] = await Promise.all([
     adminDb
       .from('profiles')
-      .select('id, tech_trust_status, district')
-      .in('id', sellerIds),
+      .select(
+        'id, full_name, business_name, tech_trust_status, verification_state, district, bio, delivery_policy, pickup_policy, created_at, trust_score'
+      )
+      .in('id', missingIds),
     adminDb
       .from('orders')
-      .select('id, seller_id, delivery_status, order_status, payment_status')
-      .in('seller_id', sellerIds)
+      .select(
+        'id, seller_id, order_number, created_at, delivered_at, delivery_status, order_status, payment_status, payout_status, dispute_status, product:products(title), buyer:profiles!orders_buyer_id_fkey(full_name)'
+      )
+      .in('seller_id', missingIds)
+      .order('created_at', { ascending: false })
       .limit(2000),
     adminDb
       .from('disputes')
-      .select('id, seller_id, status, resolution, resolution_notes')
-      .in('seller_id', sellerIds)
-      .limit(500),
-    adminDb
-      .from('audit_events')
-      .select('actor_id, metadata, created_at')
-      .eq('action', 'seller_storefront_profile')
-      .in('actor_id', sellerIds)
+      .select(
+        'id, seller_id, order_id, reason, status, resolution, resolution_notes, created_at, resolved_at'
+      )
+      .in('seller_id', missingIds)
       .order('created_at', { ascending: false })
-      .limit(300),
+      .limit(500),
+    adminDb
+      .from('enquiries')
+      .select('id, seller_id, status, created_at')
+      .in('seller_id', missingIds)
+      .limit(1000),
     adminDb
       .from('audit_events')
-      .select('target_id, metadata')
-      .eq('action', 'buyer_submitted_review')
-      .limit(500),
+      .select('id, actor_id, action, target_id, result, metadata, created_at')
+      .in('action', [...SELLER_REPUTATION_AUDIT_ACTIONS])
+      .order('created_at', { ascending: false })
+      .limit(1000),
+    adminDb
+      .from('audit_events')
+      .select('target_id, action, metadata, created_at')
+      .in('action', ['buyer_submitted_review', 'seller_review_reply'])
+      .order('created_at', { ascending: false })
+      .limit(1000),
   ])
 
   const profMap = new Map((profiles || []).map((p) => [p.id, p]))
-  const orderSellerMap = new Map<string, string>()
-  const ordersBySeller = new Map<string, typeof orders>()
+  const ordersBySeller = new Map<string, Array<Record<string, any>>>()
   for (const o of orders || []) {
     if (!o.seller_id) continue
-    orderSellerMap.set(o.id, o.seller_id)
     const arr = ordersBySeller.get(o.seller_id) || []
     arr.push(o)
     ordersBySeller.set(o.seller_id, arr)
   }
 
-  const disputesBySeller = new Map<string, typeof disputes>()
+  const disputesBySeller = new Map<string, Array<Record<string, any>>>()
   for (const d of disputes || []) {
     if (!d.seller_id) continue
     const arr = disputesBySeller.get(d.seller_id) || []
@@ -1039,89 +1139,36 @@ export async function computeSellerReputationsBatch(
     disputesBySeller.set(d.seller_id, arr)
   }
 
-  const ratingsBySeller = new Map<string, number[]>()
-  for (const ev of reviewEvents || []) {
-    if (!ev.target_id) continue
-    const sid = orderSellerMap.get(ev.target_id)
-    if (!sid) continue
-    const m = (ev.metadata || {}) as Record<string, unknown>
-    const arr = ratingsBySeller.get(sid) || []
-    arr.push(Math.max(1, Math.min(5, Number(m.rating || 5))))
-    ratingsBySeller.set(sid, arr)
+  const enquiriesBySeller = new Map<string, Array<Record<string, any>>>()
+  for (const e of enquiries || []) {
+    if (!e.seller_id) continue
+    const arr = enquiriesBySeller.get(e.seller_id) || []
+    arr.push(e)
+    enquiriesBySeller.set(e.seller_id, arr)
   }
 
-  const extBySeller = new Map<string, Partial<SellerStorefrontExtendedProfile>>()
-  for (const ev of storefrontEvents || []) {
-    if (ev.actor_id && !extBySeller.has(ev.actor_id)) {
-      extBySeller.set(
-        ev.actor_id,
-        (ev.metadata || {}) as Partial<SellerStorefrontExtendedProfile>
-      )
-    }
-  }
+  for (const sid of missingIds) {
+    const report = buildSellerReputationReport({
+      sellerId: sid,
+      profile: profMap.get(sid) || null,
+      orders: ordersBySeller.get(sid) || [],
+      disputes: disputesBySeller.get(sid) || [],
+      enquiries: enquiriesBySeller.get(sid) || [],
+      sellerAuditEvents: sellerAuditEvents || [],
+      reviewAndReplyEvents: reviewAndReplyEvents || [],
+    })
 
-  const emptyFaultMap = new Map<string, string>()
-
-  for (const sid of sellerIds) {
-    const prof = profMap.get(sid)
-    const isVerified = prof?.tech_trust_status === 'verified'
-    const sOrders = ordersBySeller.get(sid) || []
-    const sDisputes = disputesBySeller.get(sid) || []
-    const sRatings = ratingsBySeller.get(sid) || []
-    const ext = extBySeller.get(sid)
-
-    const completed = sOrders.filter(
-      (o) =>
-        o.order_status === 'completed' ||
-        (o.delivery_status === 'verified' &&
-          o.order_status !== 'refunded' &&
-          o.order_status !== 'cancelled')
-    ).length
-
-    const confirmedFaults = sDisputes.filter((d) =>
-      isSellerFaultDispute(d, emptyFaultMap)
-    ).length
-    const faultRate = completed > 0 ? (confirmedFaults / completed) * 100 : 0
-    const avgRating =
-      sRatings.length > 0
-        ? Number((sRatings.reduce((a, b) => a + b, 0) / sRatings.length).toFixed(1))
-        : null
-
-    let score = isVerified ? 78 : 65
-    if (completed > 0) {
-      const ratingPart = avgRating ? (avgRating / 5) * 100 : 82
-      const raw = 100 - faultRate * 10 - (100 - ratingPart) * 0.25
-      score = clamp(completed < 3 ? Math.min(raw, 84) : raw)
-    }
-
-    const tier: SellerTrustTier =
-      isVerified &&
-      completed >= 50 &&
-      score >= 92 &&
-      faultRate <= 1 &&
-      sRatings.length >= 10 &&
-      (avgRating ?? 0) >= 4.7
-        ? 'T3'
-        : isVerified &&
-          completed >= 15 &&
-          score >= 80 &&
-          faultRate <= 3 &&
-          (sRatings.length < 3 || (avgRating ?? 5) >= 4.3)
-        ? 'T2'
-        : 'T1'
-
+    storeReputationInCache(sid, report)
     result.set(sid, {
-      score,
-      tier,
-      tierLabel: SELLER_TIER_DEFINITIONS[tier].fullLabel,
-      completedOrders: completed,
-      hasSufficientHistory: completed >= 1,
-      averageRating: avgRating,
-      verifiedReviewCount: sRatings.length,
-      specialisations: Array.isArray(ext?.specialisations)
-        ? ext.specialisations.map(String)
-        : [],
-      generalArea: formatGeneralOperatingArea(ext?.generalArea || prof?.district),
+      score: report.score,
+      tier: report.tier,
+      tierLabel: report.tierDef.fullLabel,
+      completedOrders: report.completedOrders,
+      hasSufficientHistory: report.hasSufficientHistory,
+      averageRating: report.averageRating,
+      verifiedReviewCount: report.verifiedReviewCount,
+      specialisations: report.storefrontExtended.specialisations,
+      generalArea: report.storefrontExtended.generalArea,
     })
   }
 

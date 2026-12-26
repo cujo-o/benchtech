@@ -840,12 +840,17 @@ export async function adminToggleUserCapability(
       result: auditResult,
     })
 
+    if (capability === 'verified' || capability === 'suspended') {
+      invalidateSellerReputationCache(targetUserId)
+    }
+
     revalidatePath('/admin/users')
     revalidatePath('/admin/deliveries')
     revalidatePath('/admin/verifications')
     revalidatePath('/admin/techpass')
     revalidatePath('/delivery')
     revalidatePath('/sellers')
+    revalidatePath(`/sellers/${targetUserId}`)
     revalidatePath('/seller/subscription')
     revalidatePath('/seller/branches')
     revalidatePath('/seller/team')
@@ -984,9 +989,12 @@ export async function adminToggleSellerVerify(
     })
     .eq('seller_id', targetUserId)
 
+  invalidateSellerReputationCache(targetUserId)
+
   revalidatePath('/admin/users')
   revalidatePath('/admin/verifications')
   revalidatePath('/sellers')
+  revalidatePath(`/sellers/${targetUserId}`)
 }
 
 export async function adminToggleProPlan(
@@ -1282,9 +1290,13 @@ export async function adminTriggerSellerReverify(
     metadata: { reason },
   })
 
+  invalidateSellerReputationCache(sellerId)
+
   revalidatePath('/admin/risk')
   revalidatePath('/admin/verifications')
   revalidatePath('/admin/users')
+  revalidatePath('/sellers')
+  revalidatePath(`/sellers/${sellerId}`)
 }
 
 export async function adminSetSellerRestriction(
@@ -1318,9 +1330,13 @@ export async function adminSetSellerRestriction(
     result: state,
   })
 
+  invalidateSellerReputationCache(sellerId)
+
   revalidatePath('/admin/risk')
   revalidatePath('/admin/users')
   revalidatePath('/admin/listings')
+  revalidatePath('/sellers')
+  revalidatePath(`/sellers/${sellerId}`)
 }
 
 /* =========================================================================
