@@ -125,4 +125,6 @@ export async function updateSellerListingAction(formData: FormData) {
   return { success: true }
 }
 
-export const updateListing = updateSellerListingAction
+export async function updateListing(formData: FormData) {
+  return updateSellerListingAction(formData)
+}

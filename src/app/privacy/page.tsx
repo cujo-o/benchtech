@@ -105,8 +105,6 @@ export default function PrivacyPolicyPage() {
                 <Mail className="w-4 h-4 text-blue-600" /> admin@shopbenchtech.com
               </span>
               <span>&bull;</span>
-              <span>benchtech44@gmail.com</span>
-              <span>&bull;</span>
               <span>Abuja, FCT, Nigeria</span>
             </div>
           </section>

@@ -808,9 +808,29 @@ export async function adminMarkDeliveryEarningPaidAction(
   }
 }
 
-export const recordDeliveryException = reportDeliveryExceptionAction
-export const reportDeliveryException = reportDeliveryExceptionAction
-export const verifyDeliveryOTP = verifyDeliveryHandoverAction
+export async function recordDeliveryException(
+  arg1: unknown,
+  arg2?: string,
+  arg3?: string
+): Promise<{ success?: boolean; error?: string }> {
+  return reportDeliveryExceptionAction(arg1, arg2, arg3)
+}
+
+export async function reportDeliveryException(
+  arg1: unknown,
+  arg2?: string,
+  arg3?: string
+): Promise<{ success?: boolean; error?: string }> {
+  return reportDeliveryExceptionAction(arg1, arg2, arg3)
+}
+
+export async function verifyDeliveryOTP(formData: FormData): Promise<{
+  success?: boolean
+  error?: string
+  partnerEarning?: number
+}> {
+  return verifyDeliveryHandoverAction(formData)
+}
 
 /**
  * Item 3: Seller confirms stock availability & starts 24h dispatch SLA

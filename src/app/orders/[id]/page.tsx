@@ -11,6 +11,7 @@ import {
   cancelUnshippedBuyerOrder,
 } from '@/app/actions/orderProtection'
 import { Navbar } from '@/components/Navbar'
+import { OrderReviewCard } from './OrderReviewCard'
 import { formatSpecLabel } from '@/lib/specs/categorySpecs'
 import { resolveOrderItemsForOrder } from '@/lib/orders/resolveOrderItems'
 import { Badge } from '@/components/ui/badge'
@@ -59,6 +60,7 @@ export default async function OrderDetailsPage({
     { data: checkoutAudit },
     { data: orderDispute },
     { data: orderRefund },
+    { data: reviewAuditEvents },
   ] = await Promise.all([
     adminDb
       .from('orders')
@@ -98,6 +100,13 @@ export default async function OrderDetailsPage({
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle(),
+    adminDb
+      .from('audit_events')
+      .select('action, metadata, created_at')
+      .eq('target_id', id)
+      .in('action', ['buyer_submitted_review', 'seller_review_reply'])
+      .order('created_at', { ascending: false })
+      .limit(5),
   ])
 
   if (!order) {
@@ -237,6 +246,36 @@ export default async function OrderDetailsPage({
     'use server'
     await cancelUnshippedBuyerOrder(id)
   }
+
+  const reviewEv = (reviewAuditEvents || []).find(
+    (e) => e.action === 'buyer_submitted_review'
+  )
+  const replyEv = (reviewAuditEvents || []).find(
+    (e) => e.action === 'seller_review_reply'
+  )
+  const existingReview = reviewEv
+    ? {
+        rating: Math.max(
+          1,
+          Math.min(5, Number((reviewEv.metadata as Record<string, unknown> | null)?.rating || 5))
+        ),
+        comment: String(
+          (reviewEv.metadata as Record<string, unknown> | null)?.comment ||
+            'Verified delivery completed smoothly.'
+        ),
+        createdAt: reviewEv.created_at,
+        sellerReply: replyEv
+          ? String((replyEv.metadata as Record<string, unknown> | null)?.replyText || '') || null
+          : null,
+      }
+    : null
+
+  const sellerProfileObj = Array.isArray(order.seller) ? order.seller[0] : order.seller
+  const sellerDisplayName =
+    sellerProfileObj?.business_name ||
+    sellerProfileObj?.full_name ||
+    purchasedItems[0]?.seller_name ||
+    'Seller'
 
   const orderRef =
     order.order_number || order.payment_reference || order.id.slice(0, 8)
@@ -634,6 +673,16 @@ export default async function OrderDetailsPage({
             </div>
           )}
         </div>
+
+        {/* Verified Purchase Review (Delivered Orders) */}
+        {isDelivered && !isCancelled && !isRefunded && (
+          <OrderReviewCard
+            orderId={order.id}
+            sellerName={sellerDisplayName}
+            canSubmit={isBuyer && !existingReview}
+            initialReview={existingReview}
+          />
+        )}
 
         {/* 3. Purchased Products & Specs */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs space-y-5">

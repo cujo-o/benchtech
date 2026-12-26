@@ -469,7 +469,9 @@ export async function deleteSellerListing(productId: string): Promise<void> {
 }
 
 // Compatibility exports for any legacy callers
-export const deleteListing = deleteSellerListing
+export async function deleteListing(productId: string): Promise<void> {
+  await deleteSellerListing(productId)
+}
 export async function markAsSold(productId: string): Promise<void> {
   await toggleSellerListingStatus(productId, 'sold')
 }

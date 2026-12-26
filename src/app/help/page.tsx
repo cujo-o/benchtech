@@ -184,7 +184,7 @@ export default async function HelpPage() {
                 </p>
                 <ul className="list-disc pl-5 space-y-1">
                   <li>
-                    <strong>How to Request Data Deletion:</strong> You may update your profile in <Link href="/settings" className="text-blue-600 underline">Account Settings</Link> or request complete account deletion by opening a support ticket on this page or emailing our Data Protection Officer at <strong>admin@shopbenchtech.com</strong> or <strong>benchtech44@gmail.com</strong>.
+                    <strong>How to Request Data Deletion:</strong> You may update your profile in <Link href="/settings" className="text-blue-600 underline">Account Settings</Link> or request complete account deletion by opening a support ticket on this page or emailing our Data Protection Officer at <strong>admin@shopbenchtech.com</strong>.
                   </li>
                 </ul>
               </div>
